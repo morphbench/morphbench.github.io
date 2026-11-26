@@ -1,0 +1,17 @@
+Official-derived Lynxmotion SES PRO joint visual meshes
+Source: https://github.com/Lynxmotion/SES-P-ROS2-Arms
+Commit: bd433c89f31069805b059e4f340a9f3e22bcfe8c
+Package pro_arm_description declares Apache 2.0, maintainer Geraldine Barreto.
+Original files: models/meshes_900/pro_arm_link_1.STL and pro_arm_link_3.STL.
+Modified by Xinrui Zu's MuJoCode/LynxRobotics-v2 integration:
+coordinate alignment, separated end-cap triangles, 92-to-96mm axial adaptation
+for the current Lite module. These are visual meshes only; original physical
+geometry, masses, inertias, attachment points and tube shapes are retained.
+Dark metal and graphite finish follows the user-supplied reference photograph.
+The official STL is simplified and does not contain detailed fasteners/ports.
+License text: lynx-official-Apache-2.0.txt.
+
+Additional official base and 900_no_gripper wrist adapter meshes.
+Original base is visual-only on the existing mounting plane; axes and TCP unchanged.
+
+clamp_0226.stl: tube clamp from LynxRobotics / MorphBench (lynx2/morph/assets).

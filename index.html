@@ -3,162 +3,236 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f4eb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17101f" media="(prefers-color-scheme: dark)">
   <!-- Pre-publication: keep this page out of search engines -->
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <meta name="googlebot" content="noindex, nofollow">
   <title>MorphBench — Manipulation With Any Morphology (ICRA)</title>
   <meta name="description" content="MorphBench is a manipulation benchmark spanning 190 modular robot-arm morphologies, with an in-browser tool to build an arm from tube modules and render it live in 3D.">
 
-  <!-- Favicon: emerald 'M' on black -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%23000'/%3E%3Ctext%20x='16'%20y='23'%20font-family='Noto%20Sans,sans-serif'%20font-size='21'%20font-weight='800'%20fill='%232e8b57'%20text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
+  <!-- Favicon: a jointed-arm 'M' in dusk violet on chalk -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23503d66'/%3E%3Cpath%20d='M8%2024V9l8%209%208-9v15'%20fill='none'%20stroke='%23f6f4eb'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3Ccircle%20cx='16'%20cy='18'%20r='2.6'%20fill='%23c9a567'/%3E%3C/svg%3E">
 
   <!-- Open Graph / Twitter (link previews) -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="MorphBench — Manipulation With Any Morphology">
   <meta property="og:description" content="A manipulation benchmark across 190 modular robot-arm morphologies. Build an arm in your browser and render it live in 3D.">
-  <meta property="og:image" content="assets/hero/hero_poster.jpg">
+  <meta property="og:url" content="https://morphbench.github.io/">
+  <meta property="og:image" content="https://morphbench.github.io/assets/hero/hero_poster.jpg">
   <meta name="twitter:card" content="summary_large_image">
 
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Theme before first paint (no flash): saved choice, else the system's. -->
+  <script>
+    (function () {
+      var d = document.documentElement, t = null;
+      d.classList.add('js');
+      try { t = localStorage.getItem('morphbench.theme'); } catch (e) {}
+      if (t === 'light' || t === 'dark') d.setAttribute('data-theme', t);
+    })();
+  </script>
+
+  <!-- Fonts are self-hosted (assets/fonts); the two used above the fold load first. -->
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 
   <!-- Stylesheets -->
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="graph-editor.css">
   <link rel="stylesheet" href="control-panel.css">
 
-  <!-- Vendored libraries (local copies — no CDN/Wi-Fi dependency for live demos) -->
-  <script src="vendor/cytoscape.min.js"></script>
-  <script src="vendor/three.min.js"></script>
-  <script src="vendor/OrbitControls.js"></script>
-
-  <!-- Component scripts: viewer.js and graph-editor.js attach to global scope -->
-  <script src="viewer.js"></script>
-  <script src="graph-editor.js"></script>
+  <!-- Scripts are deferred so the page paints before ~1 MB of JS is parsed;
+       they still run in this order, and main.js (a module) runs last. -->
+  <script defer src="theme.js"></script>
+  <script defer src="vendor/cytoscape.min.js"></script>
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/OrbitControls.js"></script>
+  <script defer src="viewer.js"></script>
+  <script defer src="graph-editor.js"></script>
+  <script type="module" src="main.js"></script>
 </head>
 <body>
 
-  <!-- Loading overlay -->
-  <div id="loading-overlay" class="loading-overlay">
-    <div class="loading-spinner"></div>
-    <div class="loading-text">Loading MorphBench...</div>
-  </div>
+  <a class="skip-link" href="#demo">Skip to the interactive demo</a>
 
-  <div class="page-wrap">
+  <!-- Floating top bar: name, sections, theme -->
+  <header class="topbar" id="topbar">
+    <a class="brand" href="#top" aria-label="MorphBench, back to top">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="var(--accent)"/>
+        <path d="M8 24V9l8 9 8-9v15" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="16" cy="18" r="2.4" fill="var(--attn)"/>
+      </svg>
+      <span class="brand-name">MorphBench</span>
+    </a>
+    <nav class="topnav" aria-label="Sections">
+      <a href="#demo">Demo</a>
+      <a href="#overview">Overview</a>
+      <a href="#citation">Citation</a>
+    </nav>
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-theme-choice="auto" aria-pressed="true" title="Match the system theme" aria-label="Match the system theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg>
+      </button>
+      <button type="button" data-theme-choice="light" aria-pressed="false" title="Light theme" aria-label="Light theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
+      </button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false" title="Dark theme" aria-label="Dark theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </header>
 
-    <!-- 1. Academic Header Section -->
+  <main class="page-wrap" id="top">
+
+    <!-- 1. Academic header -->
     <header class="academic-header">
-      <h1 class="project-name">MorphBench</h1>
-      <p class="project-subtitle">Manipulation With Any Morphology</p>
-      <div class="authors">
-        <span>Xinrui Zu<sup>*</sup></span>
+      <h1 class="project-name hero-rise">MorphBench</h1>
+      <p class="project-subtitle hero-rise">Manipulation With Any Morphology</p>
+      <div class="hero-meta hero-rise">
+        <div class="authors">
+          <span>Xinrui Zu<sup>*</sup></span>
+        </div>
+        <div class="affiliations">Vrije Universiteit Amsterdam</div>
       </div>
-      <div class="affiliations">Vrije Universiteit Amsterdam</div>
-      <div class="links">
+      <div class="links hero-rise">
         <span class="link-btn link-btn-soon" aria-disabled="true" title="Coming soon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           Paper <span class="soon-tag">soon</span>
         </span>
         <span class="link-btn link-btn-soon" aria-disabled="true" title="Coming soon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
           Code <span class="soon-tag">soon</span>
         </span>
         <span class="link-btn link-btn-soon" aria-disabled="true" title="Coming soon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
           Dataset <span class="soon-tag">soon</span>
         </span>
       </div>
     </header>
 
-    <!-- 2.5 Hero Banner Video -->
-    <section class="hero-banner">
-      <video autoplay muted loop playsinline poster="assets/hero/hero_poster.jpg">
+    <!-- 2. Hero banner video -->
+    <figure class="hero-banner hero-rise" aria-label="Robot arms of different morphologies performing the benchmark tasks">
+      <video id="hero-video" autoplay muted loop playsinline poster="assets/hero/hero_poster.jpg" width="1120" height="208">
         <source src="assets/hero/hero_banner.mp4" type="video/mp4">
       </video>
-    </section>
+    </figure>
 
-    <!-- 3. Interactive Demo Section -->
-    <section class="demo-section">
-      <h2>&darr; Interactive Demo &darr;</h2>
+    <!-- 3. Interactive demo -->
+    <section class="demo-section section" id="demo" aria-labelledby="demo-title">
+      <div class="demo-head">
+        <div class="demo-head-text">
+          <h2 class="section-title" id="demo-title">Interactive demo</h2>
+          <p class="demo-hint">
+            Edit the graph (click a joint or link, drag or click <em>Add Joint</em>), then pose the arm with the sliders.
+          </p>
+        </div>
+        <p class="hint-keys" aria-label="Keyboard shortcuts">
+          <span class="hint-keys-label">Keys:</span>
+          <span class="hint-key"><kbd>G</kbd> generate</span>
+          <span class="hint-key"><kbd>M</kbd> random model</span>
+          <span class="hint-key"><kbd>P</kbd> random pose</span>
+          <span class="hint-key"><kbd>0</kbd> zero pose</span>
+          <span class="hint-key"><kbd>V</kbd> reset view</span>
+          <span class="hint-key"><kbd>Del</kbd> delete joint</span>
+          <span class="hint-key"><kbd>Esc</kbd> close</span>
+        </p>
+      </div>
+
       <div class="demo-card">
 
-        <!-- 3D Viewer with overlay joint sliders -->
+        <!-- Loading / error state for the demo only; the rest of the page is usable meanwhile -->
+        <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+          <div class="loading-spinner"></div>
+          <div class="loading-text">Loading the interactive demo&hellip;</div>
+          <noscript><div class="loading-text">The interactive demo needs JavaScript.</div></noscript>
+        </div>
+
+        <!-- 3D viewer with floating joint sliders and a status HUD -->
         <div class="viewer-wrapper">
-          <div id="viewer-container" class="demo-viewer"></div>
-          <div class="viewer-overlay">
+          <div class="viewer-stage">
+            <div id="viewer-container" class="demo-viewer" role="img"
+                 aria-label="3D view of the generated arm. Drag to orbit, scroll or pinch to zoom, right-drag to pan."></div>
+
+            <!-- Status (was the fixed bottom bar): sits where you look -->
+            <div class="viewer-hud" id="viewer-hud" data-model="none">
+              <span class="hud-stat"><span class="hud-dot" aria-hidden="true"></span><span id="status-model">Model: not loaded</span></span>
+              <span class="hud-stat" id="status-joints">Joints: --</span>
+              <span class="hud-stat" id="status-fps">FPS: --</span>
+              <span class="hud-sep" aria-hidden="true"></span>
+              <button id="reset-view-btn" class="hud-btn" type="button" title="Reset view (V)" aria-label="Reset view">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+                <span class="hud-btn-label">View</span>
+              </button>
+              <button id="log-toggle" class="hud-btn" type="button" aria-expanded="false" aria-controls="log-panel">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                <span class="hud-btn-label">Log</span>
+              </button>
+            </div>
+
+            <!-- Collapsible debug log -->
+            <div id="log-panel" class="log-panel hidden">
+              <div id="log-content" class="log-content" role="log"></div>
+            </div>
+          </div>
+          <div class="viewer-overlay" aria-label="Joint control">
             <div id="panel-container" class="control-panel-wrap"></div>
           </div>
         </div>
 
-        <!-- Bottom bar: graph editor (generate button is inside the legend area) -->
+        <!-- Graph editor: palette, morphology graph, model actions -->
         <div id="graph-container" class="demo-graph"></div>
       </div>
     </section>
 
-    <!-- 4. Abstract (after demo) -->
-    <section class="abstract">
-      <p><strong>TL;DR:</strong> MorphBench is a manipulation benchmark spanning 190 modular
-      arm morphologies, with a browser tool that lets you build an arm from tube modules and
-      render it live in 3D &mdash; no install.</p>
-      <p>Most manipulation policies are tied to one fixed robot body. MorphBench makes the body
-      a controlled variable: you compose an arm from parametric tube modules &mdash; straight,
-      30&deg;, 45&deg;, and offset bends &mdash; across 4-, 5-, and 6-joint designs, for 190
-      morphologies in total. On this page you can wire up a morphology in the node-graph editor,
-      hit <strong>Generate</strong> to build its MJCF model, and drive each joint with live
-      sliders in a three.js viewer, all in the browser. The benchmark pairs these bodies with
-      four tasks &mdash; reach, push-cube, a dynamic ball-in-cup, and a deformable-object flip
-      &mdash; to study policy representations that generalize across body structure rather than
-      assuming a single robot, with the same modules 3D-printed and tracked via OptiTrack for a
-      sim2real path.</p>
+    <!-- 4. Overview (after the demo) -->
+    <section class="abstract section prose-section" id="overview" aria-labelledby="overview-title">
+      <h2 class="section-title" id="overview-title">Overview</h2>
+      <div class="prose-body">
+        <p class="lead"><strong>TL;DR:</strong> MorphBench is a manipulation benchmark spanning 190 modular
+        arm morphologies, with a browser tool that lets you build an arm from tube modules and
+        render it live in 3D &mdash; no install.</p>
+        <p>Most manipulation policies are tied to one fixed robot body. MorphBench makes the body
+        a controlled variable: you compose an arm from parametric tube modules &mdash; straight,
+        30&deg;, 45&deg;, and offset bends &mdash; across 4-, 5-, and 6-joint designs, for 190
+        morphologies in total. On this page you can wire up a morphology in the node-graph editor,
+        hit <strong>Generate</strong> to build its MJCF model, and drive each joint with live
+        sliders in a three.js viewer, all in the browser. The benchmark pairs these bodies with
+        four tasks &mdash; reach, push-cube, a dynamic ball-in-cup, and a deformable-object flip
+        &mdash; to study policy representations that generalize across body structure rather than
+        assuming a single robot, with the same modules 3D-printed and tracked via OptiTrack for a
+        sim2real path.</p>
+      </div>
     </section>
 
-    <!-- 5. Optional academic content -->
-    <section class="content-section">
-      <h2>Citation</h2>
-      <p>Paper and BibTeX coming soon.</p>
+    <!-- 5. Citation -->
+    <section class="content-section section prose-section" id="citation" aria-labelledby="citation-title">
+      <h2 class="section-title" id="citation-title">Citation</h2>
+      <div class="prose-body">
+        <div class="citation-card">
+          <p>Paper and BibTeX coming soon.</p>
+        </div>
+      </div>
     </section>
 
-  </div>
+  </main>
 
-  <!-- Status bar -->
-  <footer class="status-bar">
-    <span id="status-joints">Joints: --</span>
-    <span id="status-fps">FPS: --</span>
-    <span id="status-model">Model: not loaded</span>
-    <button id="log-toggle" class="log-toggle-btn">Log</button>
-  </footer>
-
-  <!-- Collapsible debug log -->
-  <div id="log-panel" class="log-panel hidden">
-    <div id="log-content" class="log-content"></div>
-  </div>
-
-  <!-- Failsafe: if ES module fails to load (file://, CORS, cache), remove spinner -->
+  <!-- Failsafe: if main.js never takes over (opened via file://, blocked or
+       stale files), replace the spinner with an explanation. Deferred scripts
+       run before DOMContentLoaded, so a slow network does not trigger this. -->
   <script>
-    window.__morphbenchReady = false;
-    setTimeout(function () {
-      if (window.__morphbenchReady) return;
-      var ov = document.getElementById('loading-overlay');
-      if (!ov) return;
-      // Replace spinner with error message
-      ov.innerHTML =
-        '<div style="text-align:center;max-width:480px;padding:0 24px">' +
-          '<div style="font-size:28px;margin-bottom:12px">&#9888;&#65039;</div>' +
-          '<div style="font-size:15px;font-weight:600;color:#ccc;margin-bottom:8px">Loading failed</div>' +
-          '<div style="font-size:13px;color:#888;line-height:1.5">' +
-            'The app could not initialise. Common causes:<br>' +
-            '&bull; Opened via <code>file://</code> &mdash; use an HTTP server instead<br>' +
-            '&bull; CDN libraries blocked or slow &mdash; check your network<br>' +
-            '&bull; Browser cache stale &mdash; hard-refresh (Ctrl+Shift+R)' +
-          '</div>' +
-          '<button onclick="location.reload()" style="margin-top:16px;padding:8px 20px;border:1px solid #444;border-radius:6px;background:#1a1a1a;color:#fff;cursor:pointer;font-size:13px">Retry</button>' +
-        '</div>';
-    }, 6000);
+    window.__morphbenchReady = false;   // main.js sets it once it has started (or reported an error)
+    document.addEventListener('DOMContentLoaded', function () {
+      setTimeout(function () {
+        if (window.__morphbenchReady) return;
+        var ov = document.getElementById('loading-overlay');
+        if (ov) ov.innerHTML = '<div class="load-error"><div class="load-error-title">Loading failed</div>' +
+          '<div class="load-error-detail">The demo scripts did not start. Serve this folder over HTTP ' +
+          '(not <code>file://</code>) and hard-refresh (Ctrl+Shift+R).</div>' +
+          '<button type="button" onclick="location.reload()">Retry</button></div>';
+      }, 4000);
+    });
   </script>
-
-  <!-- Main integration script (ES module) -->
-  <script type="module" src="main.js"></script>
 </body>
 </html>

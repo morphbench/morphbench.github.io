@@ -1,812 +1,549 @@
 /* ============================================================
-   Lynx Morphology Graph Editor  --  Dark Theme
+   Lynx Morphology Graph Editor (Dusk Violet)
+   Layout:  [palette] [stage: dotted graph canvas + legend] [model actions]
+   Narrow:  [palette] [stage]  /  [model actions as a row]
+   Colours come from the tokens in style.css (:root). The graph itself is
+   drawn by cytoscape from the --g-* tokens (graph-editor.js).
+
+   Shape language (survives a grayscale screenshot):
+     inline joint      solid violet disc
+     orthogonal joint  pale diamond with a violet rim (the axis turns 90°)
+     tube link         thick solid line
+     direct link       thin dashed line
+     base / end        quiet rounded plates
    ============================================================ */
 
-/* ---- Container ---- */
 .lynx-graph-editor {
+  /* size comes from the host element (.demo-graph in style.css) */
   position: relative;
-  width: 100%;
-  height: 100%;
   min-height: 120px;
-  background: #0a0a0a;
-  color: #e0e0e0;
-  font-family: 'Noto Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font);
   font-size: 13px;
   display: flex;
   flex-direction: row;
   overflow: hidden;
-  border-radius: 0;
-  border: none;
 }
 
-/* ---- Parts Palette (left sidebar) ---- */
+/* ---- Parts palette ---- */
 .lynx-palette {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   justify-content: center;
-  width: 90px;
+  width: 104px;
   flex-shrink: 0;
-  background: rgba(10, 10, 10, 0.95);
-  border-right: 1px solid #2a2a2a;
+  border-right: 1px solid var(--line);
+  padding: 12px 10px;
   z-index: 20;
-  padding: 6px;
+  background: var(--card);
 }
 
-/* ---- Joint Chip (draggable) ---- */
+/* "Add joint" is a dashed slot: a part waiting to be placed */
 .lynx-joint-chip {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 10px;
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, #1a2a1a, #0a1a0a);
-  border: 1px dashed #2e8b57;
-  border-radius: 8px;
+  background: var(--card-2);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-card);
   cursor: grab;
   user-select: none;
-  touch-action: none;
+  touch-action: none;           /* pointer events drive the drag on touch screens */
   text-align: center;
-  transition: background 0.15s, box-shadow 0.15s;
-  padding: 8px 4px;
+  padding: 10px 6px;
+  transition: background var(--dur-press) var(--ease), border-color var(--dur-press) var(--ease), transform var(--dur-press) var(--ease);
 }
-
-.lynx-chip-icons {
-  display: flex;
-  gap: 6px;
-}
-
-.lynx-chip-label {
-  font-size: 10px;
-  font-weight: 600;
-  color: #2e8b57;
-  line-height: 1.3;
-}
-
-.lynx-chip-arrow {
-  font-size: 18px;
-  color: #2e8b57;
-  opacity: 0.7;
-}
-
-.lynx-joint-chip:hover {
-  background: linear-gradient(135deg, #2a3a2a, #1a2a1a);
-  border-color: #2e8b57;
-  box-shadow: 0 0 8px rgba(46, 139, 87, 0.3);
-}
-.lynx-joint-chip:hover .lynx-chip-arrow {
-  opacity: 1;
-}
-
-.lynx-joint-chip:active {
-  cursor: grabbing;
-}
-
+.lynx-joint-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+.lynx-joint-chip:active { cursor: grabbing; transform: scale(0.98); }
 .lynx-joint-chip.disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
   pointer-events: none;
 }
 
+.lynx-chip-icons { display: none; }   /* the legend already shows both joint shapes */
+.lynx-chip-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.lynx-chip-plus {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.lynx-chip-plus svg { width: 12px; height: 12px; }
+
 .lynx-joint-chip-icon {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #2e8b57;
-  border: 2px solid #1e6b3e;
+  background: var(--g-inline-fill);
   flex-shrink: 0;
 }
 
-/* ---- Drag Ghost ---- */
+/* ---- Drag ghost + insert indicator ---- */
 .lynx-drag-ghost {
   position: absolute;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 14px 5px 10px;
-  background: rgba(46, 139, 87, 0.2);
-  border: 1px solid #2e8b57;
-  border-radius: 20px;
+  gap: 7px;
+  height: 30px;
+  padding: 0 14px 0 10px;
+  background: var(--glass-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  color: #80c8a0;
+  color: var(--ink);
   pointer-events: none;
   z-index: 100;
-  opacity: 0.8;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 4px 16px rgba(46, 139, 87, 0.3);
-  transition: opacity 0.1s;
+  box-shadow: var(--shadow-panel);
 }
+.lynx-drag-ghost.hidden { display: none; }
 
-.lynx-drag-ghost.hidden {
-  display: none;
-}
-
-.lynx-drag-ghost .lynx-joint-chip-icon {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #2e8b57;
-  border: 2px solid #1e6b3e;
-  flex-shrink: 0;
-}
-
-/* ---- Insert Indicator ---- */
+/* The drop target: a brass ring (attention), still; it appears with a short scale-in */
 .lynx-insert-indicator {
   position: absolute;
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: rgba(46, 139, 87, 0.9);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 700;
+  background: var(--attn);
+  color: var(--eu-900);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
   z-index: 99;
-  box-shadow: 0 0 12px rgba(46, 139, 87, 0.6);
-  animation: lynx-pulse 1s ease-in-out infinite;
+  box-shadow: 0 0 0 4px var(--attn-soft), 0 6px 14px -6px rgba(44, 32, 58, 0.5);
+  animation: lynx-drop-in var(--dur-press) var(--ease);
+}
+.lynx-insert-indicator.hidden { display: none; }
+
+@keyframes lynx-drop-in {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: none; opacity: 1; }
 }
 
-.lynx-insert-indicator.hidden {
-  display: none;
+/* ---- Stage: dotted graph canvas + legend ---- */
+.lynx-graph-stage {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  background-color: var(--card-2);
+  background-image: radial-gradient(circle, var(--bg-dot) 1px, transparent 1.4px);
+  background-size: 16px 16px;
+  background-position: 8px 8px;
 }
 
-@keyframes lynx-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.15); opacity: 0.8; }
-}
-
-/* ---- Cytoscape canvas ---- */
 .lynx-graph-canvas {
   flex: 1 1 0%;
   min-width: 0;
-  min-height: 100px;
-  /* cytoscape.js needs a non-zero computed height to initialize */
+  min-height: 100px;   /* cytoscape needs a non-zero size to initialise */
 }
 
-/* ---- Context Menu ---- */
+.lynx-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  z-index: 25;
+  pointer-events: none;
+  background: var(--glass);
+  backdrop-filter: blur(16px) saturate(1.35);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  white-space: nowrap;
+}
+.lynx-legend-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+.lynx-legend-dot { width: 11px; height: 11px; flex-shrink: 0; display: inline-block; }
+.lynx-legend-dot.inline { border-radius: 50%; background: var(--g-inline-fill); box-shadow: 0 0 0 1px var(--g-inline-line); }
+.lynx-legend-dot.orthogonal {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--g-ortho-fill);
+  border: 1.5px solid var(--g-ortho-line);
+  transform: rotate(45deg);
+  margin: 0 1px;
+}
+.lynx-legend-swatch { width: 20px; height: 4px; border-radius: 2px; flex-shrink: 0; }
+.lynx-legend-swatch.tube { background: var(--g-tube); }
+.lynx-legend-swatch.direct { height: 0; border-top: 2px dashed var(--g-direct); background: none; border-radius: 0; }
+
+/* ---- Context menu ---- */
 .lynx-ctx-menu {
   position: absolute;
   z-index: 50;
-  background: rgba(10, 10, 10, 0.96);
-  border: 1px solid #3a3a3a;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(8px);
-  overflow: hidden;
-  min-width: 140px;
+  padding: 4px;
+  background: var(--glass-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-panel);
+  min-width: 150px;
 }
-
-.lynx-ctx-menu.hidden {
-  display: none;
-}
+.lynx-ctx-menu.hidden { display: none; }
 
 .lynx-ctx-item {
   display: block;
   width: 100%;
-  padding: 8px 14px;
+  padding: 7px 10px;
   background: none;
   border: none;
-  color: #ff5555;
-  font-size: 12px;
+  border-radius: 7px;
+  color: var(--danger);
+  font-size: 12.5px;
   font-weight: 600;
-  cursor: pointer;
   text-align: left;
-  transition: background 0.1s;
+  transition: background var(--dur-press) var(--ease);
 }
+.lynx-ctx-item:hover { background: var(--danger-soft); }
+.lynx-ctx-item.disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
 
-.lynx-ctx-item:hover {
-  background: rgba(255, 85, 85, 0.12);
-}
-
-.lynx-ctx-item.disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-/* ---- Select / Dropdown ---- */
-.lynx-select {
-  height: 28px;
-  padding: 0 8px;
-  background: #2a2a2a;
-  color: #e0e0e0;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-  font-size: 12px;
-  cursor: pointer;
-  outline: none;
-}
-
-.lynx-select:focus {
-  border-color: #2e8b57;
-}
-
-.lynx-select option {
-  background: #0a0a0a;
-  color: #e0e0e0;
-}
-
-/* ---- Property Panel (floating overlay, does not affect canvas layout) ---- */
+/* ---- Property panel: a sheet that slides out of the palette ----
+   Opaque glass, no backdrop blur: it animates, and animated blur costs frames. */
 .lynx-prop-panel {
   position: absolute;
-  left: 90px; /* right of palette */
+  left: 104px;
   top: 0;
   bottom: 0;
-  width: 214px;
-  background: rgba(10, 10, 10, 0.95);
-  border-right: 1px solid #2a2a2a;
+  width: 252px;
+  background: var(--card);
+  border-right: 1px solid var(--line);
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
   z-index: 30;
-  backdrop-filter: blur(8px);
-  box-shadow: 4px 0 16px rgba(0, 0, 0, 0.3);
-  transition: opacity 0.2s, transform 0.2s;
+  box-shadow: 18px 0 32px -26px rgba(44, 32, 58, 0.45);
+  transition: opacity var(--dur-panel) var(--ease), transform var(--dur-panel) var(--ease);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
-
 .lynx-prop-panel.hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translateX(-10px);
+  transform: translateX(-14px);
 }
 
 .lynx-prop-header {
-  padding: 12px 14px 8px;
-  font-size: 14px;
-  font-weight: 700;
-  color: #2e8b57;
-  border-bottom: 1px solid #2a2a2a;
+  padding: 10px 10px 8px 14px;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-shrink: 0;
 }
-
-.lynx-prop-header .lynx-close-btn {
+.lynx-close-btn {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
   background: none;
   border: none;
-  color: #444444;
-  cursor: pointer;
+  border-radius: 999px;
+  color: var(--ink-3);
   font-size: 18px;
   line-height: 1;
-  padding: 0 4px;
+  transition: background var(--dur-press) var(--ease), color var(--dur-press) var(--ease);
 }
-
-.lynx-prop-header .lynx-close-btn:hover {
-  color: #e0e0e0;
-}
+.lynx-close-btn:hover { color: var(--ink); background: var(--accent-soft); }
 
 .lynx-prop-body {
-  padding: 10px 14px;
+  padding: 0 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.lynx-form-group { display: flex; flex-direction: column; gap: 6px; }
+
+.lynx-label-sm {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--ink-2);
+  user-select: none;
+}
+.lynx-hint { font-size: 11.5px; color: var(--ink-3); }
+
+/* Two-way segmented control (Inline/Orthogonal, Direct/Tube) */
+.lynx-toggle-row {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.lynx-toggle-btn {
   flex: 1;
-}
-
-/* ---- Form group ---- */
-.lynx-form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.lynx-form-group label {
-  font-size: 11px;
-  color: #888888;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  user-select: none;
-}
-
-.lynx-form-group .lynx-hint {
-  font-size: 10px;
-  color: #666666;
-  margin-top: -2px;
-}
-
-/* ---- Buttons ---- */
-.lynx-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
-  background: #1a1a1a;
-  color: #e0e0e0;
-  border: 1px solid #3a3a3a;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-  transition: background 0.15s, border-color 0.15s;
-  user-select: none;
-}
-
-.lynx-btn:hover {
-  background: #2a2a2a;
-  border-color: #444444;
-}
-
-.lynx-btn:active {
-  background: #3a3a3a;
-}
-
-.lynx-btn:disabled,
-.lynx-btn.disabled {
-  opacity: 0.4;
-  cursor: default;
-  pointer-events: none;
-}
-
-/* ---- Delete button ---- */
-.lynx-btn-delete {
-  width: 100%;
-  height: 32px;
-  background: rgba(255, 60, 60, 0.12);
-  color: #ff5555;
-  border: 1px solid rgba(255, 60, 60, 0.3);
-  border-radius: 6px;
+  height: 26px;
+  background: transparent;
+  color: var(--ink-2);
+  border: none;
+  border-radius: 7px;
   font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  font-weight: 500;
+  transition: background var(--dur-press) var(--ease), color var(--dur-press) var(--ease), box-shadow var(--dur-press) var(--ease);
 }
+.lynx-toggle-btn:hover { color: var(--ink); }
+.lynx-toggle-btn.active { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-press); }
+.lynx-toggle-disabled { opacity: 0.5; pointer-events: none; }
 
-.lynx-btn-delete:hover {
-  background: rgba(255, 60, 60, 0.25);
-  border-color: rgba(255, 60, 60, 0.5);
-}
-
-.lynx-btn-delete:active {
-  background: rgba(255, 60, 60, 0.35);
-}
-
-.lynx-btn-delete.disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-  pointer-events: none;
-}
-
-/* ---- Input ---- */
-.lynx-input {
-  height: 28px;
-  padding: 0 8px;
-  background: #0a0a0a;
-  color: #e0e0e0;
-  border: 1px solid #2a2a2a;
-  border-radius: 4px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  outline: none;
-  transition: border-color 0.15s;
-}
-
-.lynx-input:focus {
-  border-color: #2e8b57;
-}
-
-.lynx-input:invalid {
-  border-color: #ff5555;
-}
-
-/* ---- Slider row ---- */
-.lynx-slider-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* Slider + value on one line */
+.lynx-slider-row { display: flex; align-items: center; gap: 10px; }
 .lynx-slider-row input[type="range"] {
   flex: 1;
+  min-width: 0;
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
-  background: #2a2a2a;
+  background: var(--track);
   border-radius: 2px;
-  outline: none;
+  cursor: pointer;
 }
-
 .lynx-slider-row input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #2e8b57;
-  cursor: pointer;
-  border: 2px solid #0a0a0a;
+  background: var(--card);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px rgba(44, 32, 58, 0.25);
+  cursor: grab;
 }
-
 .lynx-slider-row input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  background: #2e8b57;
-  cursor: pointer;
-  border: 2px solid #0a0a0a;
+  background: var(--card);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px rgba(44, 32, 58, 0.25);
+  cursor: grab;
 }
-
 .lynx-slider-value {
-  min-width: 52px;
+  min-width: 48px;
   text-align: right;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: #cccccc;
+  font-size: 11.5px;
+  color: var(--ink);
 }
 
-/* ---- Vector input (3-component) ---- */
-.lynx-vec3-row {
-  display: flex;
-  gap: 4px;
-}
-
-.lynx-vec3-row .lynx-input {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-  padding: 0 4px;
-}
-
-.lynx-vec3-labels {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 2px;
-}
-
+/* Numeric inputs (tube end position) */
+.lynx-vec3-labels, .lynx-vec3-row { display: flex; gap: 6px; }
 .lynx-vec3-labels span {
   flex: 1;
   text-align: center;
-  font-size: 10px;
-  color: #666666;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
 }
-
-/* ---- Divider ---- */
-.lynx-divider {
-  height: 1px;
-  background: #2a2a2a;
-  margin: 4px 0;
-}
-
-/* ---- Info badge ---- */
-.lynx-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.lynx-badge-inline {
-  background: rgba(46, 139, 87, 0.15);
-  color: #2e8b57;
-}
-
-.lynx-badge-orthogonal {
-  background: rgba(255, 140, 66, 0.15);
-  color: #ff8c42;
-}
-
-.lynx-badge-tube {
-  background: rgba(46, 139, 87, 0.15);
-  color: #2e8b57;
-}
-
-.lynx-badge-direct {
-  background: rgba(160, 160, 180, 0.15);
-  color: #aaaaaa;
-}
-
-/* ---- Toggle button row (Direct / Tube) ---- */
-.lynx-toggle-row {
-  display: flex;
-  gap: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid #2a2a2a;
-}
-
-.lynx-toggle-btn {
+.lynx-input {
   flex: 1;
-  padding: 5px 0;
-  background: #1a1a1a;
-  color: #888888;
-  border: none;
-  font-size: 11px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color var(--dur-press) var(--ease), box-shadow var(--dur-press) var(--ease);
+}
+.lynx-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.lynx-btn-delete {
+  align-self: stretch;
+  height: 30px;
+  margin-top: 2px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  border-radius: var(--r-control);
+  font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--dur-press) var(--ease), border-color var(--dur-press) var(--ease);
 }
+.lynx-btn-delete:hover { background: color-mix(in srgb, var(--danger) 20%, transparent); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
+.lynx-btn-delete:disabled, .lynx-btn-delete.disabled { opacity: 0.4; cursor: not-allowed; }
 
-.lynx-toggle-btn:hover {
-  background: #2a2a2a;
-}
-
-.lynx-toggle-btn.active {
-  background: #2e8b57;
-  color: #000000;
-  color: #ffffff;
-}
-
-/* ---- Legend (bottom-center) ---- */
-.lynx-legend {
-  position: absolute;
-  bottom: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 10px;
-  background: rgba(10, 10, 10, 0.85);
-  backdrop-filter: blur(6px);
-  border: 1px solid #2a2a2a;
-  border-radius: 6px;
-  font-size: 10px;
-  color: #888888;
-  z-index: 25;
-}
-
-.lynx-legend-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.lynx-legend-spacer {
-  display: none;
-}
-
-/* ---- Generate / Reset buttons (bottom-right) ---- */
+/* ---- Model actions (Generate / Reset / Random / Live) ---- */
 .lynx-generate-wrap {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  justify-content: center;
+  align-items: stretch;
+  gap: 8px;
+  width: 232px;
+  padding: 14px 16px;
+  border-left: 1px solid var(--line);
   z-index: 25;
+  background: var(--card);
 }
 
 .lynx-generate-wrap .generate-btn {
-  width: 200px;
-  padding: 10px 0;
-  font-size: 14px;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
-  text-align: center;
-  justify-content: center;
+  width: 100%;
+  height: 40px;
+  font-size: 13.5px;
+}
+
+.lynx-generate-wrap .model-btn-row { display: flex; gap: 8px; }
+.lynx-generate-wrap .model-btn-row .generate-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
 }
 
 .lynx-generate-wrap .reset-model-btn {
-  background: linear-gradient(135deg, #2a2a2a, #1a1a1a);
-  border: 1px solid #3a3a3a;
-  color: #cccccc;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
 }
-
-.lynx-generate-wrap .reset-model-btn:hover {
-  background: linear-gradient(135deg, #3a3a3a, #2a2a2a);
-  border-color: #444444;
-}
-
-/* Reset + Random share the original single-button width (200px), split evenly */
-.lynx-generate-wrap .model-btn-row {
-  display: flex;
-  gap: 6px;
-  width: 200px;
-}
-
-.lynx-generate-wrap .model-btn-row .generate-btn {
-  width: auto;
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 10px 0;
-  font-size: 12px;
-}
-
+.lynx-generate-wrap .reset-model-btn:hover:not(:disabled) { background: var(--accent-soft); color: var(--ink); }
 .lynx-generate-wrap .random-model-btn {
-  background: linear-gradient(135deg, #2e8b57, #1e6b3e);
-  border: 1px solid #2e8b57;
-  color: #ffffff;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+  color: var(--ink);
 }
-
-.lynx-generate-wrap .random-model-btn:hover {
-  background: linear-gradient(135deg, #36a468, #2e8b57);
-  border-color: #36a468;
+.lynx-generate-wrap .random-model-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .lynx-generate-wrap .generate-status {
-  font-size: 11px;
+  min-height: 16px;
+  font-size: 11.5px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.lynx-legend-swatch {
-  width: 20px;
-  height: 4px;
-  border-radius: 2px;
-  flex-shrink: 0;
+/* Live update: a small switch (still a real checkbox underneath) */
+.lynx-live-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
 }
-
-.lynx-legend-swatch.tube {
-  background: #2e8b57;
-  height: 4px;
+.lynx-live-toggle input {
+  order: 2;
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--track);
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  transition: background var(--dur-press) var(--ease), border-color var(--dur-press) var(--ease);
 }
-
-.lynx-legend-swatch.direct {
-  height: 2px;
-  border-top: 1px dashed #444444;
-  background: none;
-}
-
-.lynx-legend-dot {
-  width: 10px;
-  height: 10px;
+.lynx-live-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  flex-shrink: 0;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(44, 32, 58, 0.35);
+  transition: transform var(--dur-press) var(--ease);
 }
+.lynx-live-toggle input:checked { background: var(--accent); border-color: var(--accent); }
+.lynx-live-toggle input:checked::after { transform: translateX(12px); background: var(--accent-ink); }
+.lynx-live-toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.lynx-legend-dot.inline {
-  background: #2e8b57;
-}
-
-.lynx-legend-dot.orthogonal {
-  background: #ff8c42;
-}
-
-/* ---- Compact panel content ---- */
-.lynx-prop-panel .lynx-prop-header {
-  padding: 4px 8px 3px;
-  font-size: 10px;
-  font-weight: 600;
-}
-.lynx-prop-panel .lynx-prop-body {
-  padding: 4px 6px;
-  gap: 4px;
-}
-.lynx-prop-panel .lynx-form-group {
-  padding: 1px 0;
-}
-.lynx-prop-panel .lynx-form-group label {
-  font-size: 8px;
-}
-
-/* Small label */
-.lynx-label-sm {
-  font-size: 7px !important;
-  color: #888888;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* Small toggle row (Inline/Orthogonal, Direct/Tube) */
-.lynx-toggle-sm {
-  height: 18px;
-  border-radius: 3px;
-}
-.lynx-toggle-sm .lynx-toggle-btn {
-  font-size: 8px;
-  padding: 1px 0;
-}
-
-/* Disabled toggle (J1) */
-.lynx-toggle-disabled {
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-/* Compact slider row: slider + value on one line */
-.lynx-slider-compact {
-  gap: 4px;
-}
-.lynx-slider-compact input[type="range"] {
-  height: 2px;
-  flex: 1;
-}
-.lynx-slider-compact .lynx-slider-value {
-  min-width: 30px;
-  font-size: 9px;
-  text-align: right;
-}
-
-.lynx-prop-panel .lynx-input {
-  height: 18px;
-  font-size: 9px;
-}
-.lynx-prop-panel .lynx-toggle-row {
-  height: 18px;
-}
-.lynx-prop-panel .lynx-toggle-btn {
-  font-size: 8px;
-  padding: 1px 0;
-}
-.lynx-prop-panel .lynx-slider-row {
-  gap: 4px;
-}
-.lynx-prop-panel .lynx-slider-row input[type="range"] {
-  height: 2px;
-}
-.lynx-prop-panel .lynx-slider-value {
-  min-width: 40px;
-  font-size: 9px;
-}
-.lynx-prop-panel .lynx-hint {
-  font-size: 7px;
-}
-
-/* Compact vec3 row */
-.lynx-prop-panel .lynx-vec3-labels {
-  margin-bottom: 1px;
-}
-.lynx-prop-panel .lynx-vec3-labels span {
-  font-size: 8px;
-}
-.lynx-prop-panel .lynx-vec3-row .lynx-input {
-  height: 16px;
-  font-size: 8px;
-  padding: 0 2px;
-}
-
-/* Small delete button */
-.lynx-btn-delete-sm {
-  height: 18px;
-  font-size: 8px;
-  width: 80%;
-  margin: 2px auto 0;
-  padding: 0 8px;
-}
-
-/* ---- Scrollbar ---- */
-.lynx-prop-panel::-webkit-scrollbar {
-  width: 6px;
-}
-
-.lynx-prop-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.lynx-prop-panel::-webkit-scrollbar-thumb {
-  background: #3a3a3a;
-  border-radius: 3px;
-}
-
-.lynx-prop-panel::-webkit-scrollbar-thumb:hover {
-  background: #2e8b57;
-}
-
-/* ---- Responsive ---- */
-@media (max-width: 600px) {
+/* ---- Narrow screens: actions become a row under the graph ---- */
+@media (max-width: 700px) {
+  .lynx-graph-editor { flex-wrap: wrap; }
+  /* the palette becomes a small floating "Add joint" pill, so the graph gets the full width */
   .lynx-palette {
-    width: 44px;
-    padding: 3px;
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
   }
-
   .lynx-joint-chip {
-    font-size: 9px;
+    flex-direction: row;
+    gap: 7px;
+    height: 34px;
+    padding: 0 13px 0 6px;
+    border-radius: 999px;
+    border-style: solid;
+    border-width: 1px;
+    background: var(--glass-strong);
+    box-shadow: var(--shadow-card);
   }
+  .lynx-chip-plus { width: 22px; height: 22px; }
+  .lynx-chip-label { font-size: 12px; line-height: 1; }
+  .lynx-graph-stage { flex: 1 0 100%; height: calc(100% - 60px); }
+  /* the property panel becomes a sheet over the whole editor */
+  .lynx-prop-panel { left: 0; right: 0; width: auto; border-right: none; }
+  .lynx-legend { gap: 9px; height: 24px; padding: 0 9px; font-size: 10.5px; bottom: 8px; }
 
-  .lynx-prop-panel {
-    width: 200px;
+  .lynx-generate-wrap {
+    flex: 1 0 100%;
+    height: 60px;
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-left: none;
+    border-top: 1px solid var(--line);
   }
-
-  .lynx-generate-wrap .generate-btn {
-    padding: 8px 28px;
-    font-size: 12px;
-  }
+  .lynx-generate-wrap .generate-status { display: none; }  /* the viewer HUD shows the model state */
+  .lynx-generate-wrap .generate-btn { flex: 1.25 1 0; height: 38px; padding: 0 4px; font-size: 12.5px; }
+  .lynx-generate-wrap .model-btn-row { flex: 2 1 0; gap: 6px; }
+  .lynx-generate-wrap .model-btn-row .generate-btn { height: 38px; font-size: 11px; letter-spacing: -0.01em; }
+  .lynx-live-toggle { flex: 0 0 auto; flex-direction: column-reverse; gap: 3px; font-size: 10.5px; margin: 0 0 0 2px; }
 }

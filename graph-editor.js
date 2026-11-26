@@ -16,6 +16,7 @@
 
 /* global cytoscape */
 
+// The lab Lynx arm (LynxRobotics-v2 lynx2/morph/lab_arm.yaml = MuJoCode's lynx-lab model).
 const DEFAULT_MORPHOLOGY = {
   num_joints: 6,
   genotype_tube: [0, 1, 0, 1, 0],
@@ -28,13 +29,13 @@ const DEFAULT_MORPHOLOGY = {
   l2_end_point_pos: [0.0, 0.0, 0.2805],
   l2_end_point_theta: 0.0,
   l2_dual_point_distance: 0.05,
-  l3_end_point_pos: [0.0, 0.0, 0.2],
+  l3_end_point_pos: [0.0, 0.0, 0.2805],
   l3_end_point_theta: 0.0,
   l3_dual_point_distance: 0.05,
-  l4_end_point_pos: [0.0, 0.0, 0.2],
+  l4_end_point_pos: [0.0, 0.0, 0.2805],
   l4_end_point_theta: 0.0,
   l4_dual_point_distance: 0.05,
-  l5_end_point_pos: [0.0, 0.0, 0.2],
+  l5_end_point_pos: [0.0, 0.0, 0.2805],
   l5_end_point_theta: 0.0,
   l5_dual_point_distance: 0.05,
 };
@@ -42,15 +43,23 @@ const DEFAULT_MORPHOLOGY = {
 const TUBE_DEFAULT_POS = [0.0, 0.0, 0.2];
 const TUBE_DEFAULT_THETA = 0.0;
 const TUBE_DEFAULT_DUAL_DIST = 0.05;
-const MAX_JOINTS = 10;
+// The Lynx constructor (LynxRobotics-v2, MuJoCode buildLynxChain) builds 1-6 joints;
+// mjcf-generator.js MAX_JOINTS.
+const MAX_JOINTS = 6;
 // "Random Model" samples num_joints uniformly in [RANDOM_JOINTS_MIN, RANDOM_JOINTS_MAX].
-// Set RANDOM_JOINTS_MAX = 6 to restrict sampling to the 4J/5J/6J benchmark taxonomy.
 const RANDOM_JOINTS_MIN = 2;
 const RANDOM_JOINTS_MAX = MAX_JOINTS;
 const SPACING = 80;
 const FIXED_GAP = 30;
 const ANIM_DURATION = 300;
+const MAX_FIT_ZOOM = 1.4;
 
+/** True when a key press is text entry (so it must not trigger a shortcut). */
+function isTypingTarget(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  return el.tagName === "INPUT" && !/^(checkbox|radio|range|button|submit)$/.test(el.type);
+}
 
 class GraphEditor {
   constructor(container) {
@@ -59,7 +68,6 @@ class GraphEditor {
     this._morphology = JSON.parse(JSON.stringify(DEFAULT_MORPHOLOGY));
     this._selectedElement = null;
     this._highlightedEdge = null;
-    this._isDraggingJoint = false;
     this._ghostEl = null;
     this._insertIndicator = null;
 
@@ -71,15 +79,10 @@ class GraphEditor {
 
     // Cytoscape needs a non-zero container to render. On mobile or when the
     // container isn't fully laid out yet, force a resize after paint.
-    requestAnimationFrame(() => {
-      if (this._cy) {
-        this._cy.resize();
-        this._cy.fit(undefined, 45);
-        const z = this._cy.zoom();
-        this._cy.zoom(z * 1.32);
-        this._cy.center();
-      }
-    });
+    requestAnimationFrame(() => this._fitView());
+    // Keep the chain framed when the layout changes (window resize, phone rotation).
+    this._resizeObserver = new ResizeObserver(() => this._fitView());
+    this._resizeObserver.observe(this._canvasEl);
   }
 
   // ------------------------------------------------------------------ Public API
@@ -186,16 +189,8 @@ class GraphEditor {
     if (!Array.isArray(m.rotation_angles)) m.rotation_angles = [];
     while (m.rotation_angles.length < m.num_joints) m.rotation_angles.push(0);
     m.rotation_angles.length = m.num_joints;
-    // Ensure tube properties exist for indices 1..num_joints-1
-    for (let i = 1; i <= Math.max(m.num_joints - 1, 5); i++) {
-      const pk = `l${i}_end_point_pos`;
-      const tk = `l${i}_end_point_theta`;
-      const dk = `l${i}_dual_point_distance`;
-      if (!Array.isArray(m[pk]) || m[pk].length !== 3) m[pk] = [...TUBE_DEFAULT_POS];
-      if (typeof m[tk] !== "number") m[tk] = TUBE_DEFAULT_THETA;
-      if (typeof m[dk] !== "number") m[dk] = TUBE_DEFAULT_DUAL_DIST;
-    }
     this._morphology = m;
+    this._ensureTubeProperties();
     this._buildGraph();
     this._updatePalette();
     this._hidePanel();
@@ -209,32 +204,40 @@ class GraphEditor {
     this._container.classList.add("lynx-graph-editor");
     this._container.innerHTML = "";
 
-    // Parts palette (left sidebar)
+    // Parts palette (left): drag the chip onto a link, or click it to append.
     this._paletteEl = document.createElement("div");
     this._paletteEl.className = "lynx-palette";
     this._paletteEl.innerHTML = `
-      <div class="lynx-joint-chip" id="lynx-joint-chip" title="Drag to add a joint">
-        <div class="lynx-chip-icons">
+      <div class="lynx-joint-chip" id="lynx-joint-chip" role="button" tabindex="0"
+           title="Drag onto a link to insert a joint, or click to append one"
+           aria-label="Add joint: drag onto a link to insert, or press to append at the end">
+        <div class="lynx-chip-icons" aria-hidden="true">
           <span class="lynx-legend-dot inline"></span>
           <span class="lynx-legend-dot orthogonal"></span>
         </div>
-        <span class="lynx-chip-label">Drag to<br>Add Joint</span>
-        <span class="lynx-chip-arrow">&#x27A1;</span>
+        <span class="lynx-chip-plus" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 1.5v9M1.5 6h9"/></svg></span>
+        <span class="lynx-chip-label">Add Joint</span>
       </div>
     `;
     this._container.appendChild(this._paletteEl);
 
-    // Property panel (inline flex item, between palette and canvas)
+    // Property panel (overlays the stage, right of the palette)
     this._panelEl = document.createElement("div");
     this._panelEl.className = "lynx-prop-panel hidden";
+    this._panelEl.setAttribute("role", "dialog");
+    this._panelEl.setAttribute("aria-label", "Selected part properties");
     this._container.appendChild(this._panelEl);
 
-    // Canvas (cytoscape)
+    // Stage: cytoscape canvas + legend
+    this._stageEl = document.createElement("div");
+    this._stageEl.className = "lynx-graph-stage";
+    this._container.appendChild(this._stageEl);
+
     this._canvasEl = document.createElement("div");
     this._canvasEl.className = "lynx-graph-canvas";
-    this._container.appendChild(this._canvasEl);
+    this._canvasEl.setAttribute("aria-label", "Morphology graph: click a joint or link to edit it");
+    this._stageEl.appendChild(this._canvasEl);
 
-    // Legend (floating top-right)
     this._legendEl = document.createElement("div");
     this._legendEl.className = "lynx-legend";
     this._legendEl.innerHTML = `
@@ -243,18 +246,24 @@ class GraphEditor {
       <div class="lynx-legend-item"><span class="lynx-legend-swatch tube"></span> Tube</div>
       <div class="lynx-legend-item"><span class="lynx-legend-swatch direct"></span> Direct</div>
     `;
-    this._container.appendChild(this._legendEl);
+    this._stageEl.appendChild(this._legendEl);
 
-    // Generate button (floating bottom-right)
+    // Model actions (right column; a bottom row on narrow screens). main.js
+    // wires these buttons by id.
     this._generateWrap = document.createElement("div");
     this._generateWrap.className = "lynx-generate-wrap";
     this._generateWrap.innerHTML = `
-      <span id="generate-status" class="generate-status"></span>
-      <button id="generate-btn" class="generate-btn"><span class="generate-icon"></span><span class="generate-label">Generate Model</span></button>
+      <span id="generate-status" class="generate-status" role="status" aria-live="polite"></span>
+      <button id="generate-btn" class="generate-btn" title="Build the MJCF model from this graph (G)">
+        <span class="generate-icon" aria-hidden="true"></span><span class="generate-label">Generate Model</span>
+      </button>
       <div class="model-btn-row">
-        <button id="reset-model-btn" class="generate-btn reset-model-btn"><span class="reset-label">Reset Model</span></button>
-        <button id="random-model-btn" class="generate-btn random-model-btn"><span class="random-label">Random Model</span></button>
+        <button id="reset-model-btn" class="generate-btn reset-model-btn" title="Back to the default 6-joint arm">Reset Model</button>
+        <button id="random-model-btn" class="generate-btn random-model-btn" title="Sample a collision-free random morphology (M)">Random Model</button>
       </div>
+      <label class="lynx-live-toggle" title="Rebuild the 3D model automatically while you edit the graph">
+        <input type="checkbox" id="live-update-toggle" checked> Live update
+      </label>
     `;
     this._container.appendChild(this._generateWrap);
 
@@ -278,85 +287,98 @@ class GraphEditor {
 
   // ------------------------------------------------------------------ Cytoscape
 
+  /** Read a colour token from the page CSS (style.css), with a fallback. */
+  _token(name, fallback) {
+    const v = getComputedStyle(this._container).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  /**
+   * Cytoscape stylesheet built from the --g-* tokens, so the graph follows the
+   * light/dark theme. Shape language: inline joint = solid disc, orthogonal
+   * joint = pale diamond with a rim, tube = thick line, direct = thin dashes.
+   */
+  _cyStyle() {
+    const t = (n, f) => this._token(n, f);
+    const font = t("--font", "sans-serif");
+    const mono = t("--font-mono", "monospace");
+    const part = {
+      label: "data(label)", "background-color": t("--g-part-fill", "#f4f1ea"),
+      shape: "round-rectangle", "font-family": font, "font-size": 11, "font-weight": 600,
+      color: t("--g-part-ink", "#5d4f6e"), "text-valign": "center", "text-halign": "center",
+      "border-width": 1, "border-color": t("--g-part-line", "#b9adc9"),
+    };
+    const joint = {
+      label: "data(label)", width: 36, height: 36, "font-family": mono, "font-size": 11,
+      "font-weight": 500, "text-valign": "center", "text-halign": "center",
+    };
+    return [
+      { selector: 'node[type="base"]', style: { ...part, width: 60, height: 40, "text-margin-x": -4 } },
+      { selector: 'node[type="ee"]', style: { ...part, width: 30, height: 20 } },
+      {
+        selector: 'node[type="joint"][axisType="inline"]',
+        style: {
+          ...joint, shape: "ellipse", "background-color": t("--g-inline-fill", "#503d66"),
+          color: t("--g-inline-ink", "#f6f4eb"), "border-width": 2, "border-color": t("--g-inline-line", "#3e2e50"),
+        },
+      },
+      {
+        selector: 'node[type="joint"][axisType="orthogonal"]',
+        style: {
+          ...joint, shape: "round-diamond", width: 40, height: 40,
+          "background-color": t("--g-ortho-fill", "#e9e5ef"),
+          color: t("--g-ortho-ink", "#2c203a"), "border-width": 2, "border-color": t("--g-ortho-line", "#725f8a"),
+        },
+      },
+      {
+        selector: 'edge[linkType="tube"]',
+        style: {
+          "line-color": t("--g-tube", "#725f8a"), width: 5, "line-style": "solid", "line-cap": "round",
+          "curve-style": "straight", "target-arrow-shape": "none",
+        },
+      },
+      {
+        selector: 'edge[linkType="direct"]',
+        style: {
+          "line-color": t("--g-direct", "#85799a"), width: 2, "line-style": "dashed",
+          "line-dash-pattern": [5, 4], "curve-style": "straight", "target-arrow-shape": "none",
+        },
+      },
+      {
+        selector: 'edge[linkType="fixed"]',
+        style: {
+          "line-color": t("--g-fixed", "#b9adc9"), width: 1.5, "line-style": "solid",
+          "curve-style": "straight", "target-arrow-shape": "none",
+        },
+      },
+      {
+        selector: "edge.highlight-insert",
+        style: { "line-color": t("--g-insert", "#b08940"), width: 5, "line-style": "solid", opacity: 1, "z-index": 999 },
+      },
+      {
+        selector: "node:selected",
+        style: { "border-width": 3, "border-color": t("--g-select", "#c9a567"), "overlay-opacity": 0 },
+      },
+      {
+        selector: "edge:selected",
+        style: { "line-color": t("--g-select", "#c9a567"), "overlay-opacity": 0 },
+      },
+      {
+        selector: "node:active, edge:active",
+        style: { "overlay-opacity": 0 },
+      },
+    ];
+  }
+
+  /** Re-read the colour tokens (call after the page theme changes). */
+  applyTheme() {
+    if (this._cy) this._cy.style().fromJson(this._cyStyle()).update();
+  }
+
   _initCytoscape() {
     this._cy = cytoscape({
       container: this._canvasEl,
-      style: [
-        {
-          selector: 'node[type="base"]',
-          style: {
-            label: "data(label)", "background-color": "#2a2a2a",
-            width: 60, height: 40, shape: "round-rectangle", "corner-radius": 6,
-            "font-size": 11, color: "#aaaaaa", "text-valign": "center", "text-halign": "center",
-            "text-margin-x": -4,
-            "font-weight": 700, "border-width": 1, "border-color": "#444444",
-          },
-        },
-        {
-          selector: 'node[type="ee"]',
-          style: {
-            label: "data(label)", "background-color": "#2a2a2a",
-            width: 30, height: 20, shape: "round-rectangle", "corner-radius": 4,
-            "font-size": 11, color: "#aaaaaa", "text-valign": "center", "text-halign": "center",
-            "font-weight": 700, "border-width": 1, "border-color": "#444444",
-          },
-        },
-        {
-          selector: 'node[type="joint"][axisType="inline"]',
-          style: {
-            label: "data(label)", "background-color": "#2e8b57",
-            width: 36, height: 36, shape: "ellipse", "font-size": 11, color: "#ffffff",
-            "text-valign": "center", "text-halign": "center", "font-weight": 700,
-            "border-width": 2, "border-color": "#1e6b3e",
-          },
-        },
-        {
-          selector: 'node[type="joint"][axisType="orthogonal"]',
-          style: {
-            label: "data(label)", "background-color": "#ff8c42",
-            width: 36, height: 36, shape: "ellipse", "font-size": 11, color: "#ffffff",
-            "text-valign": "center", "text-halign": "center", "font-weight": 700,
-            "border-width": 2, "border-color": "#df6c22",
-          },
-        },
-        {
-          selector: 'edge[linkType="tube"]',
-          style: {
-            "line-color": "#2e8b57", width: 5, "line-style": "solid",
-            "curve-style": "straight", "target-arrow-shape": "none",
-          },
-        },
-        {
-          selector: 'edge[linkType="direct"]',
-          style: {
-            "line-color": "#666666", width: 2, "line-style": "dashed",
-            "line-dash-pattern": [6, 4], "curve-style": "straight", "target-arrow-shape": "none",
-          },
-        },
-        {
-          selector: 'edge[linkType="fixed"]',
-          style: {
-            "line-color": "#2a2a2a", width: 1, "line-style": "solid",
-            "curve-style": "straight", "target-arrow-shape": "none",
-            opacity: 0.5,
-          },
-        },
-        {
-          selector: "edge.highlight-insert",
-          style: {
-            "line-color": "#ffffff", width: 4, "line-style": "solid",
-            opacity: 1, "z-index": 999,
-          },
-        },
-        {
-          selector: "node:selected",
-          style: { "border-width": 3, "border-color": "#ffffff", "overlay-opacity": 0 },
-        },
-        {
-          selector: "edge:selected",
-          style: { "overlay-opacity": 0.08, "overlay-color": "#ffffff" },
-        },
-      ],
+      style: this._cyStyle(),
       layout: { name: "preset" },
       userZoomingEnabled: true,
       userPanningEnabled: true,
@@ -434,12 +456,23 @@ class GraphEditor {
     // Animate to correct positions if animateFrom was provided
     if (animateFrom) {
       this._animateToPositions(positions);
+      // frame the chain again once the nodes have reached their new places
+      clearTimeout(this._refitTimer);
+      this._refitTimer = setTimeout(() => this._fitView(), ANIM_DURATION + 30);
     }
 
-    this._cy.fit(undefined, 45);
-    const z = this._cy.zoom();
-    this._cy.zoom(z * 1.32);
-    this._cy.center();
+    this._fitView();
+  }
+
+  /** Frame the whole chain; short chains are capped so nodes don't get huge. */
+  _fitView() {
+    if (!this._cy) return;
+    this._cy.resize();
+    this._cy.fit(undefined, 24);
+    if (this._cy.zoom() > MAX_FIT_ZOOM) {
+      this._cy.zoom(MAX_FIT_ZOOM);
+      this._cy.center();
+    }
   }
 
   _animateToPositions(positions) {
@@ -461,11 +494,47 @@ class GraphEditor {
     return false;
   }
 
-  // ------------------------------------------------------------------ Ensure tube properties
+  // ------------------------------------------------------------------ Link (tube) parameters
+  //
+  // Link k (1-based, between joint k and k+1) stores its tube geometry in the
+  // flat config keys l{k}_end_point_pos / _theta / _dual_point_distance. When a
+  // joint is inserted or deleted the links renumber, so these keys must move
+  // with their link (read -> splice -> write back).
 
+  _readLinkParams() {
+    const m = this._morphology;
+    const links = [];
+    for (let k = 1; Array.isArray(m[`l${k}_end_point_pos`]); k++) {
+      links.push({
+        pos: m[`l${k}_end_point_pos`],
+        theta: m[`l${k}_end_point_theta`],
+        dual: m[`l${k}_dual_point_distance`],
+      });
+      delete m[`l${k}_end_point_pos`];
+      delete m[`l${k}_end_point_theta`];
+      delete m[`l${k}_dual_point_distance`];
+    }
+    return links;
+  }
+
+  _writeLinkParams(links) {
+    const m = this._morphology;
+    links.forEach((l, i) => {
+      m[`l${i + 1}_end_point_pos`] = l.pos;
+      m[`l${i + 1}_end_point_theta`] = l.theta;
+      m[`l${i + 1}_dual_point_distance`] = l.dual;
+    });
+    this._ensureTubeProperties();
+  }
+
+  static _defaultLink() {
+    return { pos: [...TUBE_DEFAULT_POS], theta: TUBE_DEFAULT_THETA, dual: TUBE_DEFAULT_DUAL_DIST };
+  }
+
+  /** Make sure every link 1..max(N-1, 5) has a full set of tube parameters. */
   _ensureTubeProperties() {
     const m = this._morphology;
-    for (let i = 1; i <= Math.max(m.num_joints - 1, 0); i++) {
+    for (let i = 1; i <= Math.max(m.num_joints - 1, 5); i++) {
       const pk = `l${i}_end_point_pos`;
       const tk = `l${i}_end_point_theta`;
       const dk = `l${i}_dual_point_distance`;
@@ -530,8 +599,29 @@ class GraphEditor {
       }
     });
 
+    // Keyboard: Esc closes the panel/menu, Delete removes the selected joint.
+    document.addEventListener("keydown", (e) => {
+      if (isTypingTarget(e.target)) return;
+      if (e.key === "Escape") {
+        this._hideContextMenu();
+        this._cy.elements().unselect();
+        this._selectedElement = null;
+        this._hidePanel();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && this._selectedJointIndex() !== null) {
+        e.preventDefault();
+        this._deleteJoint(this._selectedJointIndex());
+      }
+    });
+
     // Drag from palette
     this._initDragFromPalette();
+  }
+
+  /** 1-based index of the selected joint node, or null. */
+  _selectedJointIndex() {
+    const el = this._selectedElement;
+    if (!el || !el.isNode || !el.isNode() || el.removed()) return null;
+    return el.data("jointIndex") || null;
   }
 
   // ------------------------------------------------------------------ Drag from Palette
@@ -549,6 +639,7 @@ class GraphEditor {
       startY = e.clientY;
       document.addEventListener("pointermove", onPointerMove);
       document.addEventListener("pointerup", onPointerUp);
+      document.addEventListener("pointercancel", onPointerUp);
     };
 
     const onPointerMove = (e) => {
@@ -556,15 +647,15 @@ class GraphEditor {
       const dy = e.clientY - startY;
       if (!dragging && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
         dragging = true;
-        this._isDraggingJoint = true;
         this._ghostEl.classList.remove("hidden");
         // Disable cy panning during drag
         this._cy.userPanningEnabled(false);
       }
       if (dragging) {
         const containerRect = this._container.getBoundingClientRect();
-        const gx = e.clientX - containerRect.left - 30;
-        const gy = e.clientY - containerRect.top - 15;
+        // ghost sits below-right of the pointer so the drop target stays visible
+        const gx = e.clientX - containerRect.left + 14;
+        const gy = e.clientY - containerRect.top + 12;
         this._ghostEl.style.left = gx + "px";
         this._ghostEl.style.top = gy + "px";
         this._updateInsertHighlight(e.clientX, e.clientY);
@@ -574,21 +665,35 @@ class GraphEditor {
     const onPointerUp = (e) => {
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       if (dragging) {
         this._ghostEl.classList.add("hidden");
         this._insertIndicator.classList.add("hidden");
         this._cy.userPanningEnabled(true);
-        this._isDraggingJoint = false;
         if (this._highlightedEdge !== null) {
           this._clearEdgeHighlight();
           this._insertJointAtEdge(this._highlightedEdge);
           this._highlightedEdge = null;
         }
+      } else if (e.type === "pointerup") {
+        this._appendJoint(); // plain click / tap (no drag) appends at the end
       }
       dragging = false;
     };
 
     chip.addEventListener("pointerdown", onPointerDown);
+    chip.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this._appendJoint();
+      }
+    });
+  }
+
+  /** Append a joint after the last one (click / keyboard alternative to dragging). */
+  _appendJoint() {
+    const n = this._morphology.num_joints;
+    if (n < MAX_JOINTS) this._insertJointAtEdge(n - 1);
   }
 
   _updateInsertHighlight(clientX, clientY) {
@@ -602,66 +707,25 @@ class GraphEditor {
       return;
     }
 
-    // Find nearest insertable edge (non-fixed edges between joints)
-    const m = this._morphology;
-    const n = m.num_joints;
-    // Cytoscape model position from rendered position
+    // Nearest insertion point = nearest edge midpoint. Candidates (insert-after
+    // index -> edge): -1 Base->J1 (new J1), i J(i+1)->J(i+2), n-1 JN->EE (append).
+    const n = this._morphology.num_joints;
     const renderedX = clientX - canvasRect.left;
     const renderedY = clientY - canvasRect.top;
-    const modelPos = this._cy.renderer().projectIntoViewport(clientX, clientY);
-
     let bestEdgeIdx = -1;
     let bestDist = Infinity;
     let bestMidRendered = null;
-
-    // Check inter-joint edges
-    for (let i = 0; i < n - 1; i++) {
-      const edgeId = `edge-j${i + 1}-j${i + 2}`;
-      const edge = this._cy.getElementById(edgeId);
+    for (let idx = -1; idx <= n - 1; idx++) {
+      const edge = this._cy.getElementById(this._insertEdgeId(idx));
       if (!edge.length) continue;
-      const srcPos = edge.source().renderedPosition();
-      const tgtPos = edge.target().renderedPosition();
-      const midX = (srcPos.x + tgtPos.x) / 2;
-      const midY = (srcPos.y + tgtPos.y) / 2;
-      const dist = Math.sqrt((renderedX - midX) ** 2 + (renderedY - midY) ** 2);
+      const a = edge.source().renderedPosition();
+      const b = edge.target().renderedPosition();
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const dist = Math.hypot(renderedX - mid.x, renderedY - mid.y);
       if (dist < bestDist) {
         bestDist = dist;
-        bestEdgeIdx = i;
-        bestMidRendered = { x: midX, y: midY };
-      }
-    }
-
-    // Also consider the fixed edges for insertion at ends
-    // Base->J1 edge: insert before J1 (insertAfter = -1 means insert as new J1)
-    {
-      const edge = this._cy.getElementById("edge-base-j1");
-      if (edge.length) {
-        const srcPos = edge.source().renderedPosition();
-        const tgtPos = edge.target().renderedPosition();
-        const midX = (srcPos.x + tgtPos.x) / 2;
-        const midY = (srcPos.y + tgtPos.y) / 2;
-        const dist = Math.sqrt((renderedX - midX) ** 2 + (renderedY - midY) ** 2);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestEdgeIdx = -1; // special: insert at bottom (new J1)
-          bestMidRendered = { x: midX, y: midY };
-        }
-      }
-    }
-    // JN->EE edge: insert after last joint
-    {
-      const edge = this._cy.getElementById(`edge-j${n}-ee`);
-      if (edge.length) {
-        const srcPos = edge.source().renderedPosition();
-        const tgtPos = edge.target().renderedPosition();
-        const midX = (srcPos.x + tgtPos.x) / 2;
-        const midY = (srcPos.y + tgtPos.y) / 2;
-        const dist = Math.sqrt((renderedX - midX) ** 2 + (renderedY - midY) ** 2);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestEdgeIdx = n - 1; // insert after last joint
-          bestMidRendered = { x: midX, y: midY };
-        }
+        bestEdgeIdx = idx;
+        bestMidRendered = mid;
       }
     }
 
@@ -670,16 +734,7 @@ class GraphEditor {
       if (this._highlightedEdge !== bestEdgeIdx) {
         this._clearEdgeHighlight();
         this._highlightedEdge = bestEdgeIdx;
-        // Add highlight class
-        let edgeId;
-        if (bestEdgeIdx === -1) {
-          edgeId = "edge-base-j1";
-        } else if (bestEdgeIdx === n - 1) {
-          edgeId = `edge-j${n}-ee`;
-        } else {
-          edgeId = `edge-j${bestEdgeIdx + 1}-j${bestEdgeIdx + 2}`;
-        }
-        const edge = this._cy.getElementById(edgeId);
+        const edge = this._cy.getElementById(this._insertEdgeId(bestEdgeIdx));
         if (edge.length) edge.addClass("highlight-insert");
       }
 
@@ -697,6 +752,14 @@ class GraphEditor {
       this._insertIndicator.classList.add("hidden");
       this._highlightedEdge = null;
     }
+  }
+
+  /** Edge id for an insert-after index (see _updateInsertHighlight). */
+  _insertEdgeId(idx) {
+    const n = this._morphology.num_joints;
+    if (idx === -1) return "edge-base-j1";
+    if (idx === n - 1) return `edge-j${n}-ee`;
+    return `edge-j${idx + 1}-j${idx + 2}`;
   }
 
   _clearEdgeHighlight() {
@@ -736,27 +799,19 @@ class GraphEditor {
     while (m.joint_types.length < n) m.joint_types.push("orthogonal");
     m.joint_types[0] = "inline";
 
-    if (insertAfterJointIdx === -1) {
-      // Inserting before J1: new link (new J1 -> old J1) = direct
-      m.genotype_tube.splice(0, 0, 0);
-      m.rotation_angles.splice(0, 0, 0);
-      m.joint_types.splice(0, 0, "inline");
-    } else if (insertAfterJointIdx === n - 1) {
-      // Inserting after last joint: new link (old last -> new) = direct
-      m.genotype_tube.splice(insertAfterJointIdx, 0, 0);
-      m.rotation_angles.splice(insertAfterJointIdx + 1, 0, 0);
-      m.joint_types.splice(insertAfterJointIdx + 1, 0, "inline");
-    } else {
-      // Inserting between joints: lower link keeps original, upper link = new direct
-      m.genotype_tube.splice(insertAfterJointIdx + 1, 0, 0);
-      m.rotation_angles.splice(insertAfterJointIdx + 1, 0, 0);
-      m.joint_types.splice(insertAfterJointIdx + 1, 0, "inline");
-    }
-
-    // J1 is always inline
-    m.joint_types[0] = "inline";
-
-    this._ensureTubeProperties();
+    // The new joint gets a new *direct* link: below it when it becomes the
+    // new J1 or the new last joint, above it when inserted in between (the
+    // link below keeps its original type and geometry).
+    const newLinkIdx = insertAfterJointIdx === -1 ? 0
+      : insertAfterJointIdx === n - 1 ? n - 1
+      : insertAfterJointIdx + 1;
+    const links = this._readLinkParams();
+    links.splice(newLinkIdx, 0, GraphEditor._defaultLink());
+    m.genotype_tube.splice(newLinkIdx, 0, 0);
+    m.rotation_angles.splice(spliceIdx, 0, 0);
+    m.joint_types.splice(spliceIdx, 0, "inline");
+    m.joint_types[0] = "inline"; // J1 is always inline
+    this._writeLinkParams(links);
 
     // Build new positions
     const newPositions = this._getNodePositions();
@@ -817,31 +872,19 @@ class GraphEditor {
       oldPositions[node.id()] = { ...node.position() };
     });
 
-    // Update morphology arrays
-    if (delIdx === 0) {
-      // Deleting first joint: remove genotype_tube[0] (the link above it)
-      if (m.genotype_tube.length > 0) m.genotype_tube.splice(0, 1);
-    } else {
-      // Remove the upper link (genotype_tube[delIdx]) — link between deleted joint and the one above
-      if (delIdx < m.genotype_tube.length) {
-        m.genotype_tube.splice(delIdx, 1);
-      } else {
-        // delIdx is last joint, remove the link below it
-        m.genotype_tube.splice(delIdx - 1, 1);
-      }
-    }
+    // The deleted joint takes its upper link with it (its lower link for the
+    // last joint, which has no upper link). Link geometry moves with the links.
+    const removedLinkIdx = delIdx < m.genotype_tube.length ? delIdx : delIdx - 1;
+    const links = this._readLinkParams();
+    links.splice(removedLinkIdx, 1);
+    m.genotype_tube.splice(removedLinkIdx, 1);
     m.rotation_angles.splice(delIdx, 1);
     if (Array.isArray(m.joint_types)) {
       m.joint_types.splice(delIdx, 1);
-      // Ensure J1 is always inline after deletion
-      if (m.joint_types.length > 0) m.joint_types[0] = "inline";
+      if (m.joint_types.length > 0) m.joint_types[0] = "inline"; // J1 is always inline
     }
     m.num_joints--;
-
-    // Shift tube properties: remove the properties for the deleted link index and shift down
-    this._shiftTubePropertiesAfterDelete(delIdx);
-
-    this._ensureTubeProperties();
+    this._writeLinkParams(links);
 
     // Build animation from positions
     const newPositions = this._getNodePositions();
@@ -869,48 +912,6 @@ class GraphEditor {
     this._hidePanel();
     this._hideContextMenu();
     this._notify();
-  }
-
-  _shiftTubePropertiesAfterDelete(delIdx) {
-    const m = this._morphology;
-    // We need to shift l{i} properties down for indices above the deleted link
-    // The link that was removed corresponds to tube index delIdx (for delIdx > 0) or 0 (for delIdx == 0)
-    const removedTubeIdx = delIdx === 0 ? 0 : delIdx;
-
-    // Collect all existing tube properties
-    const tubeProps = [];
-    for (let i = 1; i <= 20; i++) {
-      const pk = `l${i}_end_point_pos`;
-      if (m[pk]) {
-        tubeProps.push({
-          idx: i,
-          pos: m[pk],
-          theta: m[`l${i}_end_point_theta`],
-          dual: m[`l${i}_dual_point_distance`],
-        });
-      }
-    }
-
-    // Remove the tube property at the removed index (1-based = removedTubeIdx + 1)
-    // Then renumber remaining
-    const removedTube1Based = removedTubeIdx + 1;
-
-    // Clear all existing
-    for (let i = 1; i <= 20; i++) {
-      delete m[`l${i}_end_point_pos`];
-      delete m[`l${i}_end_point_theta`];
-      delete m[`l${i}_dual_point_distance`];
-    }
-
-    // Rewrite, skipping the removed one
-    let newIdx = 1;
-    for (const tp of tubeProps) {
-      if (tp.idx === removedTube1Based) continue;
-      m[`l${newIdx}_end_point_pos`] = tp.pos;
-      m[`l${newIdx}_end_point_theta`] = tp.theta;
-      m[`l${newIdx}_dual_point_distance`] = tp.dual;
-      newIdx++;
-    }
   }
 
   // ------------------------------------------------------------------ Context Menu
@@ -953,7 +954,7 @@ class GraphEditor {
     const chip = this._container.querySelector("#lynx-joint-chip");
     if (m.num_joints >= MAX_JOINTS) {
       chip.classList.add("disabled");
-      chip.title = "Maximum 10 joints";
+      chip.title = `Maximum ${MAX_JOINTS} joints`;
     } else {
       chip.classList.remove("disabled");
       chip.title = "Drag to add a joint";
@@ -978,7 +979,7 @@ class GraphEditor {
     this._panelEl.innerHTML = `
       <div class="lynx-prop-header">
         Joint ${jointIndex}
-        <button class="lynx-close-btn" id="lynx-panel-close">&times;</button>
+        <button class="lynx-close-btn" id="lynx-panel-close" aria-label="Close panel (Esc)">&times;</button>
       </div>
       <div class="lynx-prop-body">
         <div class="lynx-form-group">
@@ -986,9 +987,10 @@ class GraphEditor {
             <button class="lynx-toggle-btn ${isInline ? "active" : ""}" id="lynx-axis-inline" ${isJ1 ? "disabled" : ""}>Inline</button>
             <button class="lynx-toggle-btn ${!isInline ? "active" : ""}" id="lynx-axis-ortho" ${isJ1 ? "disabled" : ""}>Orthogonal</button>
           </div>
+          ${isJ1 ? '<span class="lynx-hint">J1 is always inline</span>' : ""}
         </div>
         <div class="lynx-form-group">
-          <label class="lynx-label-sm">Rotation Angle (deg)</label>
+          <label class="lynx-label-sm" for="lynx-rot-slider">Rotation angle (deg)</label>
           <div class="lynx-slider-row lynx-slider-compact">
             <input type="range" min="-180" max="180" step="1" value="${angle}" id="lynx-rot-slider" />
             <span class="lynx-slider-value" id="lynx-rot-value">${Math.round(angle)}&deg;</span>
@@ -996,7 +998,7 @@ class GraphEditor {
         </div>
         <button class="lynx-btn lynx-btn-delete lynx-btn-delete-sm${canDelete ? "" : " disabled"}" id="lynx-delete-joint"
           ${canDelete ? "" : 'disabled title="Cannot delete last joint"'}>
-          Delete
+          Delete joint
         </button>
       </div>
     `;
@@ -1058,7 +1060,7 @@ class GraphEditor {
     this._panelEl.innerHTML = `
       <div class="lynx-prop-header">
         Link J${tubeNum}&rarr;J${tubeNum + 1}
-        <button class="lynx-close-btn" id="lynx-panel-close">&times;</button>
+        <button class="lynx-close-btn" id="lynx-panel-close" aria-label="Close panel (Esc)">&times;</button>
       </div>
       <div class="lynx-prop-body">
         <div class="lynx-form-group">
@@ -1069,23 +1071,23 @@ class GraphEditor {
         </div>
         <div id="lynx-tube-params" style="${isTube ? "" : "display:none"}">
           <div class="lynx-form-group">
-            <label class="lynx-label-sm">End Position</label>
+            <span class="lynx-label-sm">End position (m)</span>
             <div class="lynx-vec3-labels"><span>X</span><span>Y</span><span>Z</span></div>
             <div class="lynx-vec3-row">
-              <input type="number" class="lynx-input" step="0.01" value="${pos[0]}" id="lynx-pos-x" />
-              <input type="number" class="lynx-input" step="0.01" min="-0.2" max="0.2" value="${pos[1]}" id="lynx-pos-y" />
-              <input type="number" class="lynx-input" step="0.01" min="0.1" max="0.36" value="${pos[2]}" id="lynx-pos-z" />
+              <input type="number" class="lynx-input" step="0.01" value="${pos[0]}" id="lynx-pos-x" aria-label="End position X" />
+              <input type="number" class="lynx-input" step="0.01" min="-0.2" max="0.2" value="${pos[1]}" id="lynx-pos-y" aria-label="End position Y" />
+              <input type="number" class="lynx-input" step="0.01" min="0.1" max="0.36" value="${pos[2]}" id="lynx-pos-z" aria-label="End position Z" />
             </div>
           </div>
           <div class="lynx-form-group">
-            <label class="lynx-label-sm">Theta (deg)</label>
+            <label class="lynx-label-sm" for="lynx-theta-slider">End tilt theta (deg)</label>
             <div class="lynx-slider-row lynx-slider-compact">
               <input type="range" min="-180" max="180" step="1" value="${theta}" id="lynx-theta-slider" />
               <span class="lynx-slider-value" id="lynx-theta-value">${Math.round(theta)}&deg;</span>
             </div>
           </div>
           <div class="lynx-form-group">
-            <label class="lynx-label-sm">Dual Point Dist</label>
+            <label class="lynx-label-sm" for="lynx-dual-slider">Dual-point distance (m)</label>
             <div class="lynx-slider-row lynx-slider-compact">
               <input type="range" min="0.01" max="0.2" step="0.005" value="${dualDist}" id="lynx-dual-slider" />
               <span class="lynx-slider-value" id="lynx-dual-value">${dualDist.toFixed(3)}</span>
@@ -1095,7 +1097,6 @@ class GraphEditor {
       </div>
     `;
 
-    const self = this;
     const edge = this._selectedElement;
     const tubeParamsDiv = this._panelEl.querySelector("#lynx-tube-params");
     const btnDirect = this._panelEl.querySelector("#lynx-link-direct");
@@ -1112,7 +1113,7 @@ class GraphEditor {
       btnDirect.classList.toggle("active", !asTube);
       btnTube.classList.toggle("active", asTube);
       tubeParamsDiv.style.display = asTube ? "" : "none";
-      self._notify();
+      this._notify();
     };
 
     btnDirect.addEventListener("click", () => setLinkType(false));
@@ -1173,4 +1174,5 @@ if (typeof module !== "undefined" && module.exports) {
 }
 if (typeof window !== "undefined") {
   window.GraphEditor = GraphEditor;
+  window.isTypingTarget = isTypingTarget;
 }

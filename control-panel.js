@@ -1,424 +1,276 @@
 /* ============================================================
-   Lynx Control Panel  --  Joint target/actual position UI
+   Lynx Control Panel: per-joint target sliders + PD settings
    ============================================================ */
 
-import { countSelfCollisions, lowestArmZ, TABLE_TOP_Z } from './mjcf-generator.js';
+import { poseViolations } from './mjcf-generator.js';
+
+const RANDOM_POSE_TRIES = 20;
+const PATH_CHECK_STEP = 0.2;    // rad of joint travel between collision checks along a motion
 
 export class ControlPanel {
   /**
    * @param {HTMLElement} containerElement
-   * @param {object} viewer  — MuJoCoViewer instance (see viewer.js API)
+   * @param {MuJoCoViewer} viewer
    */
   constructor(containerElement, viewer) {
     this._container = containerElement;
     this._viewer = viewer;
-    this._rafId = null;
     this._monitoring = false;
-
-    // Per-joint cached DOM refs (populated by updateForModel)
-    this._rows = []; // { slider, targetVal, actualVal, errorDot, progressFill, lastTarget, lastActual }
-
-    // Advanced gain values (defaults)
-    this._kp = 500;
-    this._kd = 50;
-    this._maxVel = 2.0;
-    this._maxAcc = 10.0;
+    this._rows = [];        // per joint: { slider, value, fill, min, max, shownTarget, shownActual, errClass }
+    this._overrides = {};   // PD settings the user changed; re-applied to every new model
 
     this._build();
+    viewer.onFrame((moved) => this._onFrame(moved));
   }
 
   /* ---------------------------------------------------------- */
   /*  Public API                                                 */
   /* ---------------------------------------------------------- */
 
-  /** Rebuild the slider rows for the current model. */
+  /** Rebuild the slider rows (and PD settings) for the viewer's current model. */
   updateForModel() {
     this._rows = [];
+    this._jointList.replaceChildren();
     const count = this._viewer.getJointCount();
-    this._jointList.innerHTML = '';
-
     if (count === 0) {
-      this._jointList.innerHTML = '';
-      const empty = document.createElement('div');
-      empty.className = 'cp-empty';
-      empty.textContent = 'No joints \u2014 generate a model first';
-      this._jointList.appendChild(empty);
+      this._jointList.appendChild(this._emptyState());
       return;
     }
-
     const names = this._viewer.getJointNames();
     const ranges = this._viewer.getJointRanges();
-
     for (let i = 0; i < count; i++) {
-      const name = names[i] || `Joint ${i}`;
-      const [rMin, rMax] = ranges[i] || [-3.14, 3.14];
-      this._createJointRow(i, name, rMin, rMax);
+      const [min, max] = ranges[i] || [-Math.PI, Math.PI];
+      this._createJointRow(i, names[i] || `joint_${i}`, min, max);
     }
+    this._applyOverrides();
+    this._syncAdvancedFromViewer();
   }
 
-  /** Start the requestAnimationFrame monitoring loop. */
-  startMonitoring() {
-    if (this._monitoring) return;
-    this._monitoring = true;
-    this._tick();
+  /** Start/stop mirroring the simulation state into the rows. */
+  startMonitoring() { this._monitoring = true; }
+  stopMonitoring() { this._monitoring = false; }
+
+  /** All targets and positions back to 0. */
+  resetPose() {
+    this._viewer.reset();
+    this._rows.forEach((r) => this._showTarget(r, 0));
   }
 
-  /** Stop the monitoring loop. */
-  stopMonitoring() {
-    this._monitoring = false;
-    if (this._rafId !== null) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
+  /**
+   * Move to a random target pose whose whole motion stays free of tube
+   * self-collisions and above the table (best of RANDOM_POSE_TRIES samples).
+   */
+  randomPose() {
+    const count = this._viewer.getJointCount();
+    if (count === 0) return;
+
+    const ranges = this._viewer.getJointRanges();
+    const model = this._viewer.model;
+    const start = this._viewer.getCurrentPositions();
+
+    const sample = () => ranges.map(([lo, hi]) => lo + Math.random() * (hi - lo));
+
+    let best = null, bestScore = Infinity;
+    for (let t = 0; t < RANDOM_POSE_TRIES && bestScore > 0; t++) {
+      const cand = sample();
+      const score = model ? motionViolations(model, start, cand, bestScore) : 0;
+      if (score < bestScore) { bestScore = score; best = cand; }
     }
+
+    best.forEach((v, i) => this._rows[i] && this._showTarget(this._rows[i], v));
+    this._viewer.setAllTargetPositions(best);
   }
 
   /* ---------------------------------------------------------- */
-  /*  Internal — skeleton build                                  */
+  /*  DOM                                                        */
   /* ---------------------------------------------------------- */
 
   _build() {
-    this._container.innerHTML = '';
+    this._container.replaceChildren();
     this._container.classList.add('lynx-control-panel');
 
-    // ---- Toolbar ----
-    const toolbar = _el('div', 'cp-toolbar');
-
-    const title = _el('span', 'cp-toolbar-title');
-    title.textContent = 'Joint Control';
-    toolbar.appendChild(title);
-
-    this._btnReset = this._makeBtn('Reset All', 'cp-btn-reset', () => this._onReset());
-    this._btnRandom = this._makeBtn('Random Pose', 'cp-btn-random', () => this._onRandom());
-
-    toolbar.appendChild(this._btnReset);
-    toolbar.appendChild(this._btnRandom);
+    const toolbar = el('div', 'cp-toolbar');
+    toolbar.appendChild(el('span', 'cp-toolbar-title', 'Joint Control'));
+    toolbar.appendChild(this._button('Reset', 'cp-btn cp-btn-reset', 'All joints back to 0 (0)', () => this.resetPose()));
+    toolbar.appendChild(this._button('Random Pose', 'cp-btn cp-btn-random', 'Collision-free random pose (P)', () => this.randomPose()));
     this._container.appendChild(toolbar);
 
-    // ---- Joint list ----
-    this._jointList = _el('div', 'cp-joint-list');
+    this._jointList = el('div', 'cp-joint-list');
+    this._jointList.appendChild(this._emptyState());
     this._container.appendChild(this._jointList);
 
-    // Empty state initially
-    const empty = _el('div', 'cp-empty');
-    empty.textContent = 'No joints \u2014 generate a model first';
-    this._jointList.appendChild(empty);
-
-    // ---- Advanced section ----
     this._buildAdvanced();
   }
 
-  _makeBtn(label, cls, onClick) {
-    const btn = _el('button', `cp-btn ${cls}`);
-    btn.textContent = label;
+  _emptyState() {
+    return el('div', 'cp-empty', 'No joints — generate a model first');
+  }
+
+  _button(label, cls, title, onClick) {
+    const btn = el('button', cls, label);
+    btn.type = 'button';
+    btn.title = title;
     btn.addEventListener('click', onClick);
     return btn;
   }
 
-  /* ---------------------------------------------------------- */
-  /*  Internal — joint row creation                              */
-  /* ---------------------------------------------------------- */
-
   _createJointRow(index, name, min, max) {
-    const row = _el('div', 'cp-joint-row');
+    const row = el('div', 'cp-joint-row');
+    const main = el('div', 'cp-joint-main');
 
-    // ---- Main line ----
-    const main = _el('div', 'cp-joint-main');
-
-    const label = _el('span', 'cp-joint-label');
-    label.textContent = name;
+    // "J1" matches the node labels in the graph editor; the MJCF name is in the tooltip.
+    const label = el('label', 'cp-joint-label', `J${index + 1}`);
     label.title = name;
+    label.htmlFor = `cp-slider-${index}`;
     main.appendChild(label);
-
-    // Target group
-    const tg = _el('div', 'cp-target-group');
-
-    const tLabel = _el('span', 'cp-target-label');
-    tLabel.textContent = 'Target:';
-    tg.appendChild(tLabel);
 
     const slider = document.createElement('input');
     slider.type = 'range';
+    slider.id = `cp-slider-${index}`;
     slider.className = 'cp-slider';
     slider.min = min;
     slider.max = max;
     slider.step = 0.01;
     slider.value = 0;
-    tg.appendChild(slider);
+    main.appendChild(slider);
 
-    const targetVal = _el('span', 'cp-value');
-    targetVal.textContent = '0.00 rad';
-    tg.appendChild(targetVal);
-
-    main.appendChild(tg);
-
-    // Actual group
-    const ag = _el('div', 'cp-actual-group');
-
-    const aLabel = _el('span', 'cp-actual-label');
-    aLabel.textContent = 'Actual:';
-    ag.appendChild(aLabel);
-
-    const actualVal = _el('span', 'cp-actual-value');
-    actualVal.textContent = '0.00 rad';
-    ag.appendChild(actualVal);
-
-    const errorDot = _el('span', 'cp-error-dot cp-err-green');
-    ag.appendChild(errorDot);
-
-    main.appendChild(ag);
+    const value = el('span', 'cp-value', '0.00');
+    value.title = 'Target (rad)';
+    main.appendChild(value);
     row.appendChild(main);
 
-    // ---- Progress bar ----
-    const progressWrap = _el('div', 'cp-progress-wrap');
-    const progressFill = _el('div', 'cp-progress-fill');
-    progressFill.style.width = '0%';
-    progressFill.style.background = _progressGradient(0);
-    progressWrap.appendChild(progressFill);
-    row.appendChild(progressWrap);
-
+    // Bar = actual position within the joint range; colour = tracking error.
+    const bar = el('div', 'cp-progress-wrap');
+    const fill = el('div', 'cp-progress-fill cp-err-low');
+    bar.appendChild(fill);
+    row.appendChild(bar);
     this._jointList.appendChild(row);
 
-    // Slider event
+    const r = { slider, value, fill, bar, min, max, shownTarget: 0, shownActual: NaN, errClass: 'cp-err-low' };
     slider.addEventListener('input', () => {
-      const val = parseFloat(slider.value);
-      this._viewer.setTargetPosition(index, val);
-      targetVal.textContent = val.toFixed(2) + ' rad';
+      const v = parseFloat(slider.value);
+      r.shownTarget = v;
+      value.textContent = v.toFixed(2);
+      this._viewer.setTargetPosition(index, v);
     });
+    this._rows.push(r);
+  }
 
-    // Cache references
-    this._rows.push({
-      slider,
-      targetVal,
-      actualVal,
-      errorDot,
-      progressFill,
-      min,
-      max,
-      lastTarget: NaN,
-      lastActual: NaN,
-    });
+  /** Show a target that was set programmatically (reset / random / external). */
+  _showTarget(r, v) {
+    r.shownTarget = v;
+    r.slider.value = v;   // the browser snaps this to the slider step; shownTarget keeps the exact value
+    r.value.textContent = v.toFixed(2);
   }
 
   /* ---------------------------------------------------------- */
-  /*  Internal — advanced section                                */
+  /*  Advanced PD settings (live; kept across model rebuilds)    */
   /* ---------------------------------------------------------- */
 
   _buildAdvanced() {
-    // Toggle header
-    const toggle = _el('div', 'cp-advanced-toggle');
-    this._advArrow = _el('span', 'cp-advanced-arrow');
-    this._advArrow.textContent = '\u25B6';
-    toggle.appendChild(this._advArrow);
-    const tText = document.createTextNode(' Advanced Settings');
-    toggle.appendChild(tText);
-    toggle.addEventListener('click', () => this._toggleAdvanced());
+    const toggle = el('button', 'cp-advanced-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    this._advArrow = el('span', 'cp-advanced-arrow');   // chevron drawn in CSS
+    this._advArrow.setAttribute('aria-hidden', 'true');
+    toggle.append(this._advArrow, ' PD settings');
+    toggle.addEventListener('click', () => {
+      const open = this._advBody.classList.toggle('cp-visible');
+      this._advArrow.classList.toggle('cp-expanded', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    });
     this._container.appendChild(toggle);
 
-    // Body
-    this._advBody = _el('div', 'cp-advanced-body');
-
-    const kpRow = this._advSliderRow('Kp (proportional)', 100, 2000, 1, this._kp, (v) => { this._kp = v; });
-    const kdRow = this._advSliderRow('Kd (derivative)', 10, 200, 1, this._kd, (v) => { this._kd = v; });
-    const velRow = this._advSliderRow('Max velocity (rad/s)', 0.5, 5.0, 0.1, this._maxVel, (v) => { this._maxVel = v; });
-    const accRow = this._advSliderRow('Max accel (rad/s\u00B2)', 2.0, 20.0, 0.5, this._maxAcc, (v) => { this._maxAcc = v; });
-
-    this._advBody.appendChild(kpRow);
-    this._advBody.appendChild(kdRow);
-    this._advBody.appendChild(velRow);
-    this._advBody.appendChild(accRow);
-
-    const applyBtn = _el('button', 'cp-adv-apply');
-    applyBtn.textContent = 'Apply';
-    applyBtn.addEventListener('click', () => this._applyAdvanced());
-    this._advBody.appendChild(applyBtn);
-
+    this._advBody = el('div', 'cp-advanced-body');
+    this._adv = {
+      kp:     this._advSliderRow('kp', 'Kp (all joints)', 100, 2000, 1),
+      kd:     this._advSliderRow('kd', 'Kd (all joints)', 10, 200, 1),
+      maxVel: this._advSliderRow('maxVel', 'Max vel (rad/s)', 0.5, 5.0, 0.1),
+      maxAcc: this._advSliderRow('maxAcc', 'Max acc (rad/s²)', 2.0, 20.0, 0.5),
+    };
+    const defaults = this._button('Model defaults', 'cp-adv-apply', 'Forget the changes above and use the per-motor defaults', () => {
+      this._overrides = {};
+      this._viewer.restoreDefaultPD();
+      this._syncAdvancedFromViewer();
+    });
+    this._advBody.appendChild(defaults);
     this._container.appendChild(this._advBody);
   }
 
-  _advSliderRow(label, min, max, step, initial, onChange) {
-    const row = _el('div', 'cp-adv-row');
-
-    const lbl = _el('span', 'cp-adv-label');
-    lbl.textContent = label;
-    row.appendChild(lbl);
-
+  _advSliderRow(key, label, min, max, step) {
+    const row = el('div', 'cp-adv-row');
+    const id = `cp-adv-${key}`;
+    const lbl = el('label', 'cp-adv-label', label);
+    lbl.htmlFor = id;
     const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.className = 'cp-adv-slider';
-    slider.min = min;
-    slider.max = max;
-    slider.step = step;
-    slider.value = initial;
-    row.appendChild(slider);
-
-    const valSpan = _el('span', 'cp-adv-value');
-    valSpan.textContent = Number(initial).toFixed(step < 1 ? 1 : 0);
-    row.appendChild(valSpan);
-
+    Object.assign(slider, { type: 'range', id, className: 'cp-adv-slider', min, max, step });
+    const out = el('span', 'cp-adv-value');
+    const digits = step < 1 ? 1 : 0;
+    const show = (v) => { out.textContent = Number(v).toFixed(digits); };
     slider.addEventListener('input', () => {
       const v = parseFloat(slider.value);
-      valSpan.textContent = v.toFixed(step < 1 ? 1 : 0);
-      onChange(v);
+      show(v);
+      this._overrides[key] = v;
+      this._applyOverrides();
     });
-
-    return row;
+    row.append(lbl, slider, out);
+    this._advBody.appendChild(row);
+    return { slider, show };
   }
 
-  _toggleAdvanced() {
-    const open = this._advBody.classList.toggle('cp-visible');
-    this._advArrow.classList.toggle('cp-expanded', open);
+  /** Push the user's PD overrides into the running controller. */
+  _applyOverrides() {
+    const o = this._overrides;
+    const n = this._viewer.getJointCount();
+    if (n === 0) return;
+    this._viewer.setPDGains(
+      o.kp !== undefined ? new Array(n).fill(o.kp) : null,
+      o.kd !== undefined ? new Array(n).fill(o.kd) : null,
+    );
+    this._viewer.setLimits(null, o.maxVel, o.maxAcc);
   }
 
-  _applyAdvanced() {
-    const count = this._viewer.getJointCount();
-    if (count === 0) return;
-
-    const kpArr = new Float64Array(count).fill(this._kp);
-    const kdArr = new Float64Array(count).fill(this._kd);
-    this._viewer.setPDGains(kpArr, kdArr);
-
-    const effortArr = new Float64Array(count).fill(1000); // large default
-    this._viewer.setLimits(effortArr, this._maxVel, this._maxAcc);
-  }
-
-  /* ---------------------------------------------------------- */
-  /*  Internal — button handlers                                 */
-  /* ---------------------------------------------------------- */
-
-  _onReset() {
-    this._viewer.reset();
-    // Update sliders to 0
-    for (const r of this._rows) {
-      r.slider.value = 0;
-      r.targetVal.textContent = '0.00 rad';
-    }
-  }
-
-  _onTogglePause() {
-    const running = this._viewer.isRunning();
-    this._viewer.setPaused(running);
-    this._btnPause.textContent = running ? 'Resume' : 'Pause';
-    this._btnPause.classList.toggle('cp-btn-pause', !running);
-  }
-
-  _onRandom() {
-    const count = this._viewer.getJointCount();
-    if (count === 0) return;
-
-    const ranges = this._viewer.getJointRanges();
-    const model = this._viewer.model;                  // parsed MJCF (for collision FK)
-    const start = this._viewer.getCurrentPositions();  // current (collision-free) pose
-    const MAX_TRIES = 20;
-    const PATH_SAMPLES = 5;                            // checks along the swept motion
-
-    const sampleTargets = () => {
-      const t = new Float64Array(count);
-      for (let i = 0; i < count; i++) {
-        const [rMin, rMax] = ranges[i] || [-3.14, 3.14];
-        t[i] = rMin + Math.random() * (rMax - rMin);
-      }
-      return t;
-    };
-
-    // Collisions swept from the current pose to `targets` (self + table floor),
-    // sampled at a few way-points so the *whole motion* stays clean — not just
-    // the endpoint. Pure FK + capsule maths, run only on click (never per frame).
-    const pathViolations = (targets) => {
-      if (!model) return 0;
-      let v = 0;
-      for (let s = 1; s <= PATH_SAMPLES; s++) {
-        const a = s / PATH_SAMPLES;
-        const pose = new Array(count);
-        for (let i = 0; i < count; i++) {
-          const s0 = (start && start[i] != null) ? start[i] : 0;
-          pose[i] = s0 + (targets[i] - s0) * a;
-        }
-        try {
-          v += countSelfCollisions(model, { jointAngles: pose });
-          if (lowestArmZ(model, { jointAngles: pose }) < TABLE_TOP_Z) v += 1;
-        } catch (e) { /* never block motion on a check failure */ }
-      }
-      return v;
-    };
-
-    let targets = null, best = Infinity;
-    for (let t = 0; t < MAX_TRIES; t++) {
-      const cand = sampleTargets();
-      const v = pathViolations(cand);
-      if (v < best) { best = v; targets = cand; }
-      if (v === 0) break;
-    }
-    if (!targets) targets = sampleTargets();
-
-    for (let i = 0; i < count; i++) {
-      if (this._rows[i]) {
-        this._rows[i].slider.value = targets[i];
-        this._rows[i].targetVal.textContent = targets[i].toFixed(2) + ' rad';
-      }
-    }
-    this._viewer.setAllTargetPositions(targets);
+  /** Show the controller's actual values (joint 1's gains; the defaults are uniform). */
+  _syncAdvancedFromViewer() {
+    const s = this._viewer.getPDSettings();
+    if (!s) return;
+    const set = (ctl, v) => { ctl.slider.value = v; ctl.show(v); };
+    set(this._adv.kp, s.kp[0]);
+    set(this._adv.kd, s.kd[0]);
+    set(this._adv.maxVel, s.maxVelocity);
+    set(this._adv.maxAcc, s.maxAcceleration);
   }
 
   /* ---------------------------------------------------------- */
-  /*  Internal — monitoring loop                                 */
+  /*  Per-frame mirror of the simulation (viewer frame hook)     */
   /* ---------------------------------------------------------- */
 
-  _tick() {
+  _onFrame() {
     if (!this._monitoring) return;
+    const qpos = this._viewer.qpos, target = this._viewer.qtarget;
+    if (!qpos || this._rows.length !== qpos.length) return;
 
-    const count = this._viewer.getJointCount();
-    if (count > 0 && this._rows.length === count) {
-      const actuals = this._viewer.getCurrentPositions();
-      const targets = this._viewer.getTargetPositions();
+    for (let i = 0; i < this._rows.length; i++) {
+      const r = this._rows[i];
+      const actual = qpos[i];
 
-      for (let i = 0; i < count; i++) {
-        const r = this._rows[i];
-        const actual = actuals[i];
-        const target = targets[i];
-
-        // Only touch DOM when value changed beyond threshold
-        const THRESH = 0.001;
-
-        if (Math.abs(actual - r.lastActual) > THRESH) {
-          r.lastActual = actual;
-          r.actualVal.textContent = actual.toFixed(2) + ' rad';
-
-          // Progress bar: actual position within [min, max]
-          const range = r.max - r.min;
-          const pct = range > 0 ? ((actual - r.min) / range) * 100 : 50;
-          r.progressFill.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + '%';
-        }
-
-        // Error dot + progress color
-        const err = Math.abs(target - actual);
-        if (Math.abs(target - r.lastTarget) > THRESH || Math.abs(actual - r.lastActual) < THRESH + 0.001) {
-          r.lastTarget = target;
-
-          let errClass;
-          if (err < 0.05) errClass = 'cp-err-green';
-          else if (err < 0.2) errClass = 'cp-err-yellow';
-          else errClass = 'cp-err-red';
-
-          // Only update class when it changes
-          const current = r.errorDot.className;
-          const desired = 'cp-error-dot ' + errClass;
-          if (current !== desired) {
-            r.errorDot.className = desired;
-          }
-
-          // Update progress fill color
-          r.progressFill.style.background = _progressGradient(err);
-        }
-
-        // Sync slider if target was changed externally
-        if (Math.abs(target - parseFloat(r.slider.value)) > THRESH) {
-          r.slider.value = target;
-          r.targetVal.textContent = target.toFixed(2) + ' rad';
-        }
+      if (Math.abs(actual - r.shownActual) > 0.001) {
+        r.shownActual = actual;
+        const pct = r.max > r.min ? ((actual - r.min) / (r.max - r.min)) * 100 : 50;
+        r.fill.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + '%';
+        r.bar.title = `Actual ${actual.toFixed(2)} rad`;
       }
-    }
 
-    this._rafId = requestAnimationFrame(() => this._tick());
+      const err = Math.abs(target[i] - actual);
+      const errClass = err < 0.05 ? 'cp-err-low' : err < 0.2 ? 'cp-err-mid' : 'cp-err-high';
+      if (errClass !== r.errClass) {
+        r.fill.classList.replace(r.errClass, errClass);
+        r.errClass = errClass;
+      }
+
+      // Target changed by someone else (e.g. a future script): mirror it once.
+      if (target[i] !== r.shownTarget) this._showTarget(r, target[i]);
+    }
   }
 }
 
@@ -426,18 +278,38 @@ export class ControlPanel {
    Helpers
    ============================================================ */
 
-function _el(tag, cls) {
+function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
   return e;
 }
 
 /**
- * Returns a CSS gradient string for the progress fill.
- * Low error -> blue-green, high error -> blue-red.
+ * Violations (see poseViolations) summed along the motion start -> goal.
+ * The PD controller moves every joint at the same velocity/acceleration
+ * limit, so joints with a short way to go arrive early: at travel d along the
+ * motion, joint i sits at start_i + clamp(goal_i - start_i, -d, d). Checked
+ * every PATH_CHECK_STEP rad of the longest joint travel. Stops counting at
+ * `giveUpAt` (a candidate that cannot beat the best so far).
  */
-function _progressGradient(error) {
-  if (error < 0.05) return 'linear-gradient(90deg, #2e8b57, #4cdf6b)';
-  if (error < 0.2) return 'linear-gradient(90deg, #2e8b57, #f0c040)';
-  return 'linear-gradient(90deg, #2e8b57, #ff5050)';
+function motionViolations(model, start, goal, giveUpAt = Infinity) {
+  const delta = goal.map((g, i) => g - (start[i] || 0));
+  const longest = Math.max(...delta.map(Math.abs));
+  const steps = Math.max(1, Math.ceil(longest / PATH_CHECK_STEP));
+  // Check the goal pose first: it is the likeliest to fail, so bad samples bail out early.
+  const order = [steps];
+  for (let s = 1; s < steps; s++) order.push(s);
+  let v = 0;
+  for (const s of order) {
+    if (v >= giveUpAt) break;
+    const d = (s / steps) * longest;
+    const pose = delta.map((dl, i) => (start[i] || 0) + Math.max(-d, Math.min(d, dl)));
+    try {
+      v += poseViolations(model, pose);
+    } catch (e) {
+      /* never block motion on a check failure */
+    }
+  }
+  return v;
 }
