@@ -1,7 +1,7 @@
 /* ============================================================
    MorphBench: project page in the Dusk Violet house style
    (黛紫 #503D66, chalk #F6F4EB, brass #C9A567; no green).
-   Tokens live in :root and are shared by graph-editor.css and
+   Tokens live in :root and are shared by lynx-canvas.css and
    control-panel.css. Light and dark follow the system unless the
    visitor picks one (html[data-theme], set by theme.js).
    ============================================================ */
@@ -70,7 +70,7 @@
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-press: 180ms; --dur-panel: 340ms; --dur-morph: 560ms;
 
-  --page-max: 1200px;
+  --page-max: 1440px;
   --gutter: 32px;
   --topbar-h: 52px;
 }
@@ -109,16 +109,6 @@
 
   /* 3D scene backdrop (viewer.js reads it) */
   --scene-bg: #e7e3ec;
-
-  /* morphology graph (graph-editor.js reads these) */
-  --g-inline-fill: #503d66;  --g-inline-line: #3e2e50;  --g-inline-ink: #f6f4eb;
-  --g-ortho-fill: #e9e5ef;   --g-ortho-line: #725f8a;   --g-ortho-ink: #2c203a;
-  --g-part-fill: #f4f1ea;    --g-part-line: rgba(80, 61, 102, 0.34); --g-part-ink: #5d4f6e;
-  --g-tube: #725f8a;
-  --g-direct: #85799a;
-  --g-fixed: rgba(80, 61, 102, 0.3);
-  --g-select: #c9a567;
-  --g-insert: #b08940;
 }
 
 /* ---- dark: system preference unless the visitor chose light ---- */
@@ -153,14 +143,6 @@
     --danger-soft: rgba(208, 130, 111, 0.14);
     --track: rgba(218, 212, 227, 0.12);
     --scene-bg: #201728;
-    --g-inline-fill: #b9adc9;  --g-inline-line: #dad4e3;  --g-inline-ink: #1a1223;
-    --g-ortho-fill: #2c213b;   --g-ortho-line: #9a8aae;   --g-ortho-ink: #efebf3;
-    --g-part-fill: #2c213b;    --g-part-line: rgba(218, 212, 227, 0.24); --g-part-ink: #b9adc9;
-    --g-tube: #9a8aae;
-    --g-direct: #8c819a;
-    --g-fixed: rgba(218, 212, 227, 0.22);
-    --g-select: #d6b77e;
-    --g-insert: #d6b77e;
   }
 }
 :root[data-theme="dark"] {
@@ -193,14 +175,6 @@
   --danger-soft: rgba(208, 130, 111, 0.14);
   --track: rgba(218, 212, 227, 0.12);
   --scene-bg: #201728;
-  --g-inline-fill: #b9adc9;  --g-inline-line: #dad4e3;  --g-inline-ink: #1a1223;
-  --g-ortho-fill: #2c213b;   --g-ortho-line: #9a8aae;   --g-ortho-ink: #efebf3;
-  --g-part-fill: #2c213b;    --g-part-line: rgba(218, 212, 227, 0.24); --g-part-ink: #b9adc9;
-  --g-tube: #9a8aae;
-  --g-direct: #8c819a;
-  --g-fixed: rgba(218, 212, 227, 0.22);
-  --g-select: #d6b77e;
-  --g-insert: #d6b77e;
 }
 
 /* ============================================================
@@ -294,7 +268,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-
   letter-spacing: -0.015em;
   white-space: nowrap;
 }
-.brand-mark { width: 24px; height: 24px; flex: none; display: block; }
+.brand-mark { width: 28px; height: 28px; flex: none; display: block; }
 
 .topnav { display: flex; gap: 2px; margin-left: 4px; }
 .topnav a {
@@ -448,7 +422,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-
   background: var(--card-2);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-panel);
-  aspect-ratio: 1120 / 208;   /* video size: reserves space before it loads (no layout shift) */
+  aspect-ratio: 1920 / 360;   /* video size: reserves space before it loads (no layout shift) */
 }
 .hero-banner video {
   width: 100%;
@@ -554,6 +528,11 @@ kbd {
   touch-action: none;   /* orbit/zoom gestures go to the 3D view, not the page */
 }
 .demo-viewer canvas { display: block; outline: none; }
+/* The renderer writes a pixel width on its canvas; never let that size the layout
+   (on high-DPR phones it fed back into the flex column and widened the whole demo). */
+.demo-viewer { overflow: hidden; min-width: 0; }
+.demo-viewer canvas { width: 100% !important; height: 100% !important; }
+.demo-card > *, .studio-body > *, .viewer-wrapper > * { min-width: 0; }
 
 /* Joint sliders float over the top-right of the viewer: a frosted sheet */
 .viewer-overlay {
@@ -670,13 +649,6 @@ kbd {
 .log-line.log-warn { color: var(--attn-ink); }
 .log-line.log-error { color: var(--danger); }
 
-/* Graph editor under the viewer */
-.demo-graph {
-  width: 100%;
-  height: 280px;
-  border-top: 1px solid var(--line);
-}
-
 /* ---- Loading / error state (covers the demo card only) ---- */
 .loading-overlay {
   position: absolute;
@@ -721,51 +693,6 @@ kbd {
 }
 
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* ---- Buttons shared by the editor's model actions ---- */
-.generate-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 18px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: 0;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  white-space: nowrap;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 6px 14px -8px var(--accent-glow);
-  transition: background var(--dur-press) var(--ease), box-shadow var(--dur-press) var(--ease), transform var(--dur-press) var(--ease);
-}
-.generate-btn:hover:not(:disabled) { background: var(--accent-hover); }
-.generate-btn:active:not(:disabled) { transform: scale(0.98); }
-.generate-btn:disabled { opacity: 0.75; cursor: progress; }
-.generate-btn.state-success { background: var(--accent-hover); }
-/* Graph edited since the last build (and live update is off): brass = needs attention */
-.generate-btn.is-stale { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--attn); }
-
-.generate-icon { display: inline-flex; align-items: center; }
-.generate-icon:empty { display: none; }
-.generate-icon svg { width: 14px; height: 14px; }
-
-.btn-spinner {
-  display: inline-block;
-  width: 13px;
-  height: 13px;
-  border: 2px solid color-mix(in srgb, var(--accent-ink) 30%, transparent);
-  border-top-color: var(--accent-ink);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-.generate-status { font-size: 11.5px; color: var(--ink-3); }
-.generate-status.status-success { color: var(--ink-2); }
-.generate-status.status-error { color: var(--danger); }
-.generate-status.status-warn { color: var(--attn-ink); }
 
 /* ============================================================
    Text sections
@@ -826,7 +753,6 @@ kbd {
   .viewer-wrapper { display: contents; }
   .viewer-stage { order: 1; }
   .demo-viewer { height: 340px; }
-  .demo-graph { order: 2; height: 262px; }
   .viewer-overlay {
     order: 3;
     position: static;

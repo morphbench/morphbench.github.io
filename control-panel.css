@@ -133,7 +133,7 @@
 .cp-err-mid  { background: var(--attn); }
 .cp-err-high { background: var(--danger); }
 
-/* ---- PD settings (collapsible) ---- */
+/* ---- servo settings (collapsible) ---- */
 .cp-advanced-toggle {
   display: flex;
   align-items: center;
@@ -174,6 +174,7 @@
 @keyframes cp-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 .cp-adv-row { display: flex; align-items: center; gap: 8px; }
+.cp-adv-note { margin: 0 0 6px; font-size: 11px; line-height: 1.45; color: var(--ink-2); }
 .cp-adv-label {
   flex: 0 0 78px;
   font-size: 11px;

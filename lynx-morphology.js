@@ -1,9 +1,9 @@
-// VENDORED from MuJoCode (canonical checkout ~/le-wm/subprojects/mujocode-takeover)
+// VENDORED from MuJoCode
 //   file   source-ui/lynx-morphology.js
 //   commit c6dabd8f76965a355b44410ba3c525df72d87891 (last change to this file; checkout HEAD b5a4407)
 // Browser port of LynxRobotics-v2 lynx2.morph build_xml (constructor + JointInline/Orthogonal +
 // BSplineTubeWithClamps), parity-tested in MuJoCode by scripts/test-lynx-morphology.py and here by
-// tools/parity.py. ONE local change, marked "MorphBench site": a tube reads l{k}_dual_point_distance
+// tools/check_parity.py. ONE local change, marked "MorphBench site": a tube reads l{k}_dual_point_distance
 // before the global dual_point_distance, because the site's graph editor edits it per link. Configs
 // without per-link keys (every LynxRobotics-v2 / MorphBench YAML) build exactly as upstream.
 // Browser port of LynxRobotics-v2 constructor + JointInline/Orthogonal + BSplineTubeWithClamps.

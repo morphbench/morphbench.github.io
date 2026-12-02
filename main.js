@@ -1,24 +1,32 @@
 /**
  * main.js: wires the page together.
  *
- *   GraphEditor   (graph-editor.js, global)  morphology graph -> config JSON
- *   generateMJCF  (mjcf-generator.js)        config JSON -> MJCF XML
- *   MuJoCoViewer  (viewer.js, global)        MJCF -> 3D scene + PD simulation
- *   ControlPanel  (control-panel.js)         joint sliders / PD settings
+ *   LynxCanvas    (lynx-canvas.js)     modules, chain, inspector -> builder config
+ *   generateMJCF  (mjcf-generator.js)  config -> MJCF through the real Lynx builder
+ *   MuJoCoViewer  (viewer.js, global)  MJCF -> 3D scene + joint motion
+ *   ServoController (lynx-servo.js)    the measured servo response that moves the joints
+ *   ControlPanel  (control-panel.js)   joint sliders, speed limit
  *
- * Flow: edit graph -> (live, or Generate) -> buildModel() -> viewer + sliders.
+ * Flow: every edit -> (debounced) build -> viewer + sliders, and the result
+ * (builder error located on a module, contacts at rest) back onto the canvas.
  */
 
 import { ControlPanel } from './control-panel.js';
-import { generateMJCF, getDefaultPDParams, parseMJCFLite, poseViolations } from './mjcf-generator.js';
+import {
+  generateMJCF, describeMorphology, locateBuildError, collisionReport, poseViolations,
+  parseMJCFLite, LAB_DESCRIPTION,
+} from './mjcf-generator.js';
+import { LynxCanvas } from './lynx-canvas.js';
+import { ServoController } from './lynx-servo.js';
 
-const RANDOM_MODEL_TRIES = 40;   // resample until collision-free, keep the best of these
+const BUILD_DEBOUNCE_MS = 120;
+const RANDOM_BUDGET_MS = 600;     // sampling time for a clean random arm
 const LOG_MAX_LINES = 300;
 
 const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------------------
-// Debug log (status bar "Log" button)
+// Debug log (HUD "Log" button)
 // ---------------------------------------------------------------------------
 const logContent = $('log-content');
 
@@ -32,24 +40,9 @@ function log(msg, level = 'info') {
   (level === 'error' ? console.error : level === 'warn' ? console.warn : console.log)(msg);
 }
 
-/** Small inline check mark (a glyph like ✔ can render as a colour emoji). */
-function checkIcon() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', 'M3.5 8.5l3 3 6-7');
-  svg.appendChild(path);
-  return svg;
-}
-
 /** Model state for the viewer HUD dot: none | loaded | error. */
-function setModelState(state) {
-  $('status-model').textContent = `Model: ${state === 'none' ? 'not loaded' : state}`;
+function setModelState(state, text) {
+  $('status-model').textContent = text || `Model: ${state === 'none' ? 'not loaded' : state}`;
   const hud = $('viewer-hud');
   if (hud) hud.dataset.model = state;
 }
@@ -88,49 +81,28 @@ function showLoadError(title, detail) {
 }
 
 // ---------------------------------------------------------------------------
-// Generate button: idle / loading / success / error / stale
+// Random arm: MorphBench's design space (lynx2/morph/sampler.py): 4-6 joints,
+// random joint / tube bits, catalogue rotations, straight or 45° bent tubes;
+// kept only if it builds and is clean at rest (as the sampler's is_valid).
 // ---------------------------------------------------------------------------
-class GenerateButton {
-  constructor() {
-    this.btn = $('generate-btn');
-    this.label = this.btn.querySelector('.generate-label');
-    this.icon = this.btn.querySelector('.generate-icon');
-    this.status = $('generate-status');
-    this._timer = null;
+const ROTATIONS = [-180, -120, -90, -60, 0, 60, 90, 120, 180];
+function sampleGenome() {
+  const ri = (k) => Math.floor(Math.random() * k);
+  const n = 4 + ri(3);
+  const cfg = {
+    num_joints: n,
+    genotype_joints: Array.from({ length: 5 }, (_, i) => (i < n - 1 ? ri(2) : 0)),
+    genotype_tube: Array.from({ length: 5 }, (_, i) => (i < n - 1 ? ri(2) : 0)),
+    rotation_angles: Array.from({ length: 6 }, (_, i) => (i < n ? ROTATIONS[ri(ROTATIONS.length)] : 0)),
+    dual_point_distance: LAB_DESCRIPTION.dual_point_distance,
+  };
+  for (let k = 1; k < n; k++) {
+    if (!cfg.genotype_tube[k - 1]) continue;
+    const bent = ri(2);
+    cfg[`l${k}_end_point_pos`] = bent ? [0, 0.1, 0.2] : [0, 0, 0.2805];
+    cfg[`l${k}_end_point_theta`] = bent ? 45 : 0;
   }
-
-  _set(cls, label, icon, statusText, statusCls) {
-    clearTimeout(this._timer);
-    this.btn.classList.remove('state-loading', 'state-success', 'is-stale');
-    if (cls) this.btn.classList.add(cls);
-    this.btn.disabled = cls === 'state-loading';
-    this.label.textContent = label;
-    this.icon.replaceChildren();
-    if (icon) this.icon.append(icon);
-    if (statusText !== undefined) {
-      this.status.textContent = statusText;
-      this.status.className = 'generate-status' + (statusCls ? ` ${statusCls}` : '');
-    }
-  }
-
-  loading() {
-    const spinner = document.createElement('span');
-    spinner.className = 'btn-spinner';
-    this._set('state-loading', 'Generating…', spinner, '');
-  }
-
-  /** `flash`: briefly show "Model Loaded!" (explicit clicks, not live edits). */
-  success(message, statusCls = 'status-success', flash = true) {
-    if (!flash) return this._set(null, 'Generate Model', null, message, statusCls);
-    this._set('state-success', 'Model Loaded!', checkIcon(), message, statusCls);
-    this._timer = setTimeout(() => this._set(null, 'Generate Model', null), 1500);
-  }
-
-  error(message) { this._set(null, 'Generate Model', null, message || 'Error', 'status-error'); }
-
-  stale() {
-    this._set('is-stale', 'Generate Model', null, 'Graph changed — press Generate', 'status-warn');
-  }
+  return cfg;
 }
 
 // ---------------------------------------------------------------------------
@@ -139,110 +111,101 @@ class GenerateButton {
 async function main() {
   const viewer = new MuJoCoViewer($('viewer-container'));
   await viewer.init();
-  const editor = new GraphEditor($('graph-container'));   // also creates the model buttons
   const panel = new ControlPanel($('panel-container'), viewer);
   panel.startMonitoring();
-  const genBtn = new GenerateButton();
-  const liveToggle = $('live-update-toggle');
-  log('Viewer, graph editor and control panel ready');
 
-  /** Graph config -> MJCF -> viewer + sliders. Throws on failure. */
-  async function buildModel(cfg) {
-    const t0 = performance.now();
-    await viewer.loadModel(generateMJCF(cfg), getDefaultPDParams(cfg));
-    panel.updateForModel();
-    const n = viewer.getJointCount();
-    const ms = performance.now() - t0;
-    $('status-joints').textContent = `Joints: ${n}`;
-    setModelState('loaded');
-    return { n, ms };
+  let timer = 0, building = false, queued = null, lastMs = 0;
+
+  const canvas = new LynxCanvas({ bar: $('studio-bar'), pane: $('canvas-pane') }, {
+    onChange: (cfg) => schedule(cfg),
+    onRandom: () => randomArm(),
+    mjcf: (cfg) => { try { return generateMJCF(cfg); } catch (err) { log(`Export failed: ${err.message}`, 'error'); return null; } },
+    onJointHover: (j) => viewer.highlightJoint(j ? j - 1 : null),   // its axis and turning direction in 3D
+  });
+
+  function schedule(cfg) {
+    clearTimeout(timer);
+    timer = setTimeout(() => build(cfg), BUILD_DEBOUNCE_MS);
   }
 
-  let pendingBuild = 0;   // rAF id of a scheduled live rebuild
-
-  async function generateModel({ flash = true, note = '', noteCls } = {}) {
-    cancelAnimationFrame(pendingBuild);
-    pendingBuild = 0;
-    if (flash) genBtn.loading();
+  /** Config -> MJCF -> viewer; the result goes back to the canvas. Newest config wins. */
+  async function build(cfg) {
+    if (building) { queued = cfg; return; }
+    building = true;
+    const t0 = performance.now();
     try {
-      const { n, ms } = await buildModel(editor.getMorphology());
-      genBtn.success(`${n} joints${note}`, noteCls, flash);
-      log(`Model built: ${n} joints in ${ms.toFixed(1)} ms${note}`);
-    } catch (err) {
-      genBtn.error(err.message);
-      setModelState('error');
-      log(`Model generation failed: ${err.message}`, 'error');
-    }
-  }
-
-  // Live update: rebuild at most once per frame while the graph is being edited.
-  editor.onMorphologyChange(() => {
-    if (!liveToggle.checked) { genBtn.stale(); return; }
-    if (!pendingBuild) pendingBuild = requestAnimationFrame(() => generateModel({ flash: false }));
-  });
-  liveToggle.addEventListener('change', () => {
-    if (liveToggle.checked && genBtn.btn.classList.contains('is-stale')) generateModel({ flash: false });
-  });
-
-  function resetModel() {
-    log('Resetting to the default morphology');
-    editor.resetMorphology();
-    generateModel();
-  }
-
-  /** Sample morphologies until one is collision-free at rest (keep the best). */
-  function randomModel() {
-    const t0 = performance.now();
-    let best = null, bestScore = Infinity, tries = 0;
-    while (tries < RANDOM_MODEL_TRIES && bestScore > 0) {
-      tries++;
-      const cfg = editor.sampleRandomMorphology();
-      let score;
+      let xml;
       try {
-        score = poseViolations(parseMJCFLite(generateMJCF(cfg)));   // no DOM: ~2x faster than MJCFParser
+        xml = generateMJCF(cfg);
       } catch (err) {
-        score = Infinity;
+        const where = locateBuildError(describeMorphology(cfg)) || { kind: 'arm', index: 0, message: err.message };
+        canvas.setBuildState({ status: 'error', error: where });
+        setModelState('error', 'Model: build error');
+        log(`Builder: ${where.message} (${where.kind}${where.index ? ' ' + where.index : ''}); the 3D view keeps the last good arm`, 'error');
+        return;
       }
-      if (score < bestScore) { bestScore = score; best = cfg; }
+      const loaded = await viewer.loadModel(xml, (n) => new ServoController(n));
+      if (loaded === false) return;
+      viewer.highlightJoint(canvas._hlJ ? canvas._hlJ - 1 : null);   // keep the highlight across rebuilds
+      panel.updateForModel();
+      const collisions = collisionReport(viewer.model);
+      lastMs = performance.now() - t0;
+      canvas.setBuildState({ status: 'ok', ms: lastMs, collisions });
+      const n = viewer.getJointCount();
+      $('status-joints').textContent = `Joints: ${n}`;
+      setModelState('loaded');
+      const c = collisions.pairs.length + (collisions.below.length ? 1 : 0);
+      log(`Built ${n} joints in ${lastMs.toFixed(0)} ms${c ? `, ${c} contact${c === 1 ? '' : 's'} at rest` : ', clean at rest'}`, c ? 'warn' : 'info');
+    } catch (err) {
+      canvas.setBuildState({ status: 'error', error: { kind: 'arm', index: 0, message: err.message } });
+      setModelState('error', 'Model: load error');
+      log(`Model load failed: ${err.message}`, 'error');
+    } finally {
+      building = false;
+      if (queued) { const next = queued; queued = null; build(next); }
     }
-    if (!best) best = editor.sampleRandomMorphology();
-    const ms = (performance.now() - t0).toFixed(0);
-    if (bestScore === 0) {
-      log(`Random morphology: collision-free and above the table (sample ${tries}, ${ms} ms)`);
-    } else {
-      log(`Random morphology: no clean sample in ${tries} tries; using the best (${bestScore} violation${bestScore === 1 ? '' : 's'})`, 'warn');
-    }
-    editor.setMorphology(best);
-    generateModel(bestScore === 0 ? {} : { note: ` · ${bestScore} collision${bestScore === 1 ? '' : 's'}`, noteCls: 'status-warn' });
   }
 
-  genBtn.btn.addEventListener('click', () => generateModel());
+  /** A random catalogue-style arm that builds and is clean at rest. */
+  function randomArm() {
+    const t0 = performance.now();
+    let tries = 0, pick = null;
+    while (performance.now() - t0 < RANDOM_BUDGET_MS) {
+      tries++;
+      const cfg = sampleGenome();
+      try {
+        if (poseViolations(parseMJCFLite(generateMJCF(cfg))) === 0) { pick = cfg; break; }
+      } catch (err) { /* does not build: resample */ }
+    }
+    const ms = (performance.now() - t0).toFixed(0);
+    if (!pick) {
+      log(`Random arm: no clean sample in ${tries} tries (${ms} ms); kept the current arm`, 'warn');
+      return;
+    }
+    log(`Random arm: clean at rest after ${tries} sample${tries === 1 ? '' : 's'} (${ms} ms)`);
+    canvas.loadConfig(pick, 'Random arm');
+  }
+
   $('reset-view-btn').addEventListener('click', () => viewer.resetView());
 
   // Canvas-drawn parts follow the page theme (theme.js fires this on every change).
   const sceneBg = () => getComputedStyle($('viewer-container')).getPropertyValue('--scene-bg').trim();
-  document.addEventListener('morphbench:theme', () => {
-    viewer.setBackground(sceneBg());
-    editor.applyTheme();
-  });
-  $('reset-model-btn').addEventListener('click', resetModel);
-  $('random-model-btn').addEventListener('click', randomModel);
+  document.addEventListener('morphbench:theme', () => viewer.setBackground(sceneBg()));
 
-  // Keyboard shortcuts (ignored while typing in a field or with modifiers held).
+  // Page-level shortcuts (the canvas handles A, T, I, arrows, Del, Esc, undo/redo).
   const shortcuts = {
-    g: () => generateModel(),
-    m: randomModel,
+    m: randomArm,
     p: () => panel.randomPose(),
     0: () => panel.resetPose(),
     v: () => viewer.resetView(),
   };
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || window.isTypingTarget(e.target)) return; // helper from graph-editor.js
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
     const action = shortcuts[e.key.toLowerCase()];
     if (action) { e.preventDefault(); action(); }
   });
 
-  // Status bar FPS = frames actually drawn per second ("idle" when nothing moves).
+  // HUD FPS = frames actually drawn per second ("idle" when nothing moves).
   let lastRenders = 0;
   setInterval(() => {
     const drawn = viewer.stats.renders - lastRenders;
@@ -250,13 +213,19 @@ async function main() {
     $('status-fps').textContent = drawn > 0 ? `FPS: ${drawn}` : 'FPS: idle';
   }, 1000);
 
-  // Handles for quick experiments from the browser console, e.g.
-  //   morphbench.editor.setMorphology({...}); morphbench.viewer.setAllTargetPositions([...])
-  window.morphbench = { viewer, editor, panel, generateModel, generateMJCF, poseViolations };
+  // Handles for experiments from the console, e.g. morphbench.canvas.loadConfig({...}, 'Mine')
+  window.morphbench = { viewer, canvas, panel, generateMJCF, collisionReport, build };
 
   window.__morphbenchReady = true;
-  await generateModel({ flash: false });
+  await build(canvas.config());
+  log('Viewer, canvas and joint panel ready');
   hideLoading();
+}
+
+function isTyping(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit)$/.test(el.type);
 }
 
 // Respect "reduce motion": no autoplaying hero video.

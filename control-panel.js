@@ -1,10 +1,11 @@
 /* ============================================================
-   Lynx Control Panel: per-joint target sliders + PD settings
+   Lynx Control Panel: per-joint target sliders + servo settings
    ============================================================ */
 
 import { poseViolations } from './mjcf-generator.js';
 
 const RANDOM_POSE_TRIES = 20;
+const SPEED_MAX = 90;           // deg/s, the fastest servo's limit: the slider's end means "no extra limit"
 const PATH_CHECK_STEP = 0.2;    // rad of joint travel between collision checks along a motion
 
 export class ControlPanel {
@@ -17,7 +18,6 @@ export class ControlPanel {
     this._viewer = viewer;
     this._monitoring = false;
     this._rows = [];        // per joint: { slider, value, fill, min, max, shownTarget, shownActual, errClass }
-    this._overrides = {};   // PD settings the user changed; re-applied to every new model
 
     this._build();
     viewer.onFrame((moved) => this._onFrame(moved));
@@ -27,7 +27,7 @@ export class ControlPanel {
   /*  Public API                                                 */
   /* ---------------------------------------------------------- */
 
-  /** Rebuild the slider rows (and PD settings) for the viewer's current model. */
+  /** Rebuild the slider rows for the viewer's current model (its controller is new: the speed limit carries over). */
   updateForModel() {
     this._rows = [];
     this._jointList.replaceChildren();
@@ -42,8 +42,7 @@ export class ControlPanel {
       const [min, max] = ranges[i] || [-Math.PI, Math.PI];
       this._createJointRow(i, names[i] || `joint_${i}`, min, max);
     }
-    this._applyOverrides();
-    this._syncAdvancedFromViewer();
+    this._viewer.controller.speedLimit = this._speedLimit;
   }
 
   /** Start/stop mirroring the simulation state into the rows. */
@@ -66,14 +65,13 @@ export class ControlPanel {
 
     const ranges = this._viewer.getJointRanges();
     const model = this._viewer.model;
-    const start = this._viewer.getCurrentPositions();
 
     const sample = () => ranges.map(([lo, hi]) => lo + Math.random() * (hi - lo));
 
     let best = null, bestScore = Infinity;
     for (let t = 0; t < RANDOM_POSE_TRIES && bestScore > 0; t++) {
       const cand = sample();
-      const score = model ? motionViolations(model, start, cand, bestScore) : 0;
+      const score = model ? motionViolations(model, this._viewer.controller.predict(cand, PATH_CHECK_STEP), bestScore) : 0;
       if (score < bestScore) { bestScore = score; best = cand; }
     }
 
@@ -164,7 +162,7 @@ export class ControlPanel {
   }
 
   /* ---------------------------------------------------------- */
-  /*  Advanced PD settings (live; kept across model rebuilds)    */
+  /*  Servo settings (kept across model rebuilds)                */
   /* ---------------------------------------------------------- */
 
   _buildAdvanced() {
@@ -173,7 +171,7 @@ export class ControlPanel {
     toggle.setAttribute('aria-expanded', 'false');
     this._advArrow = el('span', 'cp-advanced-arrow');   // chevron drawn in CSS
     this._advArrow.setAttribute('aria-hidden', 'true');
-    toggle.append(this._advArrow, ' PD settings');
+    toggle.append(this._advArrow, ' Servo settings');
     toggle.addEventListener('click', () => {
       const open = this._advBody.classList.toggle('cp-visible');
       this._advArrow.classList.toggle('cp-expanded', open);
@@ -182,63 +180,29 @@ export class ControlPanel {
     this._container.appendChild(toggle);
 
     this._advBody = el('div', 'cp-advanced-body');
-    this._adv = {
-      kp:     this._advSliderRow('kp', 'Kp (all joints)', 100, 2000, 1),
-      kd:     this._advSliderRow('kd', 'Kd (all joints)', 10, 200, 1),
-      maxVel: this._advSliderRow('maxVel', 'Max vel (rad/s)', 0.5, 5.0, 0.1),
-      maxAcc: this._advSliderRow('maxAcc', 'Max acc (rad/s²)', 2.0, 20.0, 0.5),
-    };
-    const defaults = this._button('Model defaults', 'cp-adv-apply', 'Forget the changes above and use the per-motor defaults', () => {
-      this._overrides = {};
-      this._viewer.restoreDefaultPD();
-      this._syncAdvancedFromViewer();
-    });
-    this._advBody.appendChild(defaults);
-    this._container.appendChild(this._advBody);
-  }
-
-  _advSliderRow(key, label, min, max, step) {
+    this._advBody.appendChild(el('p', 'cp-adv-note',
+      'Measured servo response (lynx-hw-v2): a short delay, then a steady ramp up and down. Motion only, no load or contact.'));
     const row = el('div', 'cp-adv-row');
-    const id = `cp-adv-${key}`;
-    const lbl = el('label', 'cp-adv-label', label);
-    lbl.htmlFor = id;
-    const slider = document.createElement('input');
-    Object.assign(slider, { type: 'range', id, className: 'cp-adv-slider', min, max, step });
-    const out = el('span', 'cp-adv-value');
-    const digits = step < 1 ? 1 : 0;
-    const show = (v) => { out.textContent = Number(v).toFixed(digits); };
-    slider.addEventListener('input', () => {
-      const v = parseFloat(slider.value);
-      show(v);
-      this._overrides[key] = v;
-      this._applyOverrides();
-    });
-    row.append(lbl, slider, out);
+    const lbl = el('label', 'cp-adv-label', 'Max speed (°/s)');
+    lbl.htmlFor = 'cp-adv-speed';
+    lbl.title = 'Applies from the next move; each servo also keeps its own maximum';
+    this._speed = document.createElement('input');
+    Object.assign(this._speed, { type: 'range', id: 'cp-adv-speed', className: 'cp-adv-slider', min: 5, max: SPEED_MAX, step: 5, value: SPEED_MAX });
+    this._speedOut = el('span', 'cp-adv-value');
+    this._speed.addEventListener('input', () => this._setSpeed(Number(this._speed.value)));
+    row.append(lbl, this._speed, this._speedOut);
     this._advBody.appendChild(row);
-    return { slider, show };
+    this._advBody.appendChild(this._button('Servo maximum', 'cp-adv-apply', 'Each servo at its own maximum speed', () => this._setSpeed(SPEED_MAX)));
+    this._container.appendChild(this._advBody);
+    this._setSpeed(SPEED_MAX);
   }
 
-  /** Push the user's PD overrides into the running controller. */
-  _applyOverrides() {
-    const o = this._overrides;
-    const n = this._viewer.getJointCount();
-    if (n === 0) return;
-    this._viewer.setPDGains(
-      o.kp !== undefined ? new Array(n).fill(o.kp) : null,
-      o.kd !== undefined ? new Array(n).fill(o.kd) : null,
-    );
-    this._viewer.setLimits(null, o.maxVel, o.maxAcc);
-  }
-
-  /** Show the controller's actual values (joint 1's gains; the defaults are uniform). */
-  _syncAdvancedFromViewer() {
-    const s = this._viewer.getPDSettings();
-    if (!s) return;
-    const set = (ctl, v) => { ctl.slider.value = v; ctl.show(v); };
-    set(this._adv.kp, s.kp[0]);
-    set(this._adv.kd, s.kd[0]);
-    set(this._adv.maxVel, s.maxVelocity);
-    set(this._adv.maxAcc, s.maxAcceleration);
+  /** The speed limit sent with every following target; SPEED_MAX sends none. */
+  _setSpeed(v) {
+    this._speed.value = v;
+    this._speedLimit = v >= SPEED_MAX ? NaN : v;
+    this._speedOut.textContent = v >= SPEED_MAX ? 'max' : String(v);
+    if (this._viewer.controller) this._viewer.controller.speedLimit = this._speedLimit;
   }
 
   /* ---------------------------------------------------------- */
@@ -254,7 +218,7 @@ export class ControlPanel {
       const r = this._rows[i];
       const actual = qpos[i];
 
-      if (Math.abs(actual - r.shownActual) > 0.001) {
+      if (!(Math.abs(actual - r.shownActual) <= 0.001)) {   // also true for the initial NaN
         r.shownActual = actual;
         const pct = r.max > r.min ? ((actual - r.min) / (r.max - r.min)) * 100 : 50;
         r.fill.style.width = Math.max(0, Math.min(100, pct)).toFixed(1) + '%';
@@ -286,25 +250,14 @@ function el(tag, cls, text) {
 }
 
 /**
- * Violations (see poseViolations) summed along the motion start -> goal.
- * The PD controller moves every joint at the same velocity/acceleration
- * limit, so joints with a short way to go arrive early: at travel d along the
- * motion, joint i sits at start_i + clamp(goal_i - start_i, -d, d). Checked
- * every PATH_CHECK_STEP rad of the longest joint travel. Stops counting at
- * `giveUpAt` (a candidate that cannot beat the best so far).
+ * Violations (see poseViolations) summed over `poses`, the poses the servos will pass through
+ * (ServoController.predict). Stops counting at `giveUpAt` (a candidate that cannot beat the best so far).
  */
-function motionViolations(model, start, goal, giveUpAt = Infinity) {
-  const delta = goal.map((g, i) => g - (start[i] || 0));
-  const longest = Math.max(...delta.map(Math.abs));
-  const steps = Math.max(1, Math.ceil(longest / PATH_CHECK_STEP));
-  // Check the goal pose first: it is the likeliest to fail, so bad samples bail out early.
-  const order = [steps];
-  for (let s = 1; s < steps; s++) order.push(s);
+function motionViolations(model, poses, giveUpAt = Infinity) {
   let v = 0;
-  for (const s of order) {
+  // Check the goal pose first: it is the likeliest to fail, so bad samples bail out early.
+  for (const pose of [poses[poses.length - 1], ...poses.slice(0, -1)]) {
     if (v >= giveUpAt) break;
-    const d = (s / steps) * longest;
-    const pose = delta.map((dl, i) => (start[i] || 0) + Math.max(-d, Math.min(d, dl)));
     try {
       v += poseViolations(model, pose);
     } catch (e) {

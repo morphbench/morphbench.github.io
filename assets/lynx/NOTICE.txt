@@ -15,3 +15,5 @@ Additional official base and 900_no_gripper wrist adapter meshes.
 Original base is visual-only on the existing mounting plane; axes and TCP unchanged.
 
 clamp_0226.stl: tube clamp from LynxRobotics / MorphBench (lynx2/morph/assets).
+ps_front.stl, ps_body.stl: the lynx-hw-v2 push stick (round 3), visual meshes in mm, from LynxRobotics-v2
+(lynx2/hardware/assets/push_stick_r3).

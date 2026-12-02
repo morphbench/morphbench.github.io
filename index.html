@@ -12,15 +12,16 @@
   <title>MorphBench — Manipulation With Any Morphology (ICRA)</title>
   <meta name="description" content="MorphBench is a manipulation benchmark spanning 190 modular robot-arm morphologies, with an in-browser tool to build an arm from tube modules and render it live in 3D.">
 
-  <!-- Favicon: a jointed-arm 'M' in dusk violet on chalk -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23503d66'/%3E%3Cpath%20d='M8%2024V9l8%209%208-9v15'%20fill='none'%20stroke='%23f6f4eb'%20stroke-width='3'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3Ccircle%20cx='16'%20cy='18'%20r='2.6'%20fill='%23c9a567'/%3E%3C/svg%3E">
+  <!-- Favicon: MorphBench mark B (jointed-arm M), light and dark tab variants -->
+  <link rel="icon" media="(prefers-color-scheme: light)" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E %3Crect width=%2232%22 height=%2232%22 fill=%22%23F6F4EB%22/%3E %3Cg transform=%22translate%280.00 0.00%29 scale%280.5000%29%22%3E %3Cpath d=%22M14.00 52.00 L14.00 15.00 L32.00 35.00 L50.00 15.00 L50.00 52.00%22 fill=%22none%22 stroke=%22%23503D66%22 stroke-width=%228.0%22 stroke-linejoin=%22round%22 stroke-linecap=%22round%22/%3E %3Crect x=%225.00%22 y=%2252.50%22 width=%2218%22 height=%225%22 rx=%221.6%22 fill=%22%23503D66%22/%3E %3Crect x=%2243.50%22 y=%2252.50%22 width=%2213%22 height=%225%22 rx=%221.2%22 fill=%22%23C9A567%22/%3E %3Ccircle cx=%2214%22 cy=%2215%22 r=%225.4%22 fill=%22%23503D66%22/%3E %3Ccircle cx=%2232%22 cy=%2235%22 r=%225.4%22 fill=%22%23C9A567%22/%3E %3Ccircle cx=%2250%22 cy=%2215%22 r=%225.4%22 fill=%22%23503D66%22/%3E %3C/g%3E %3C/svg%3E">
+  <link rel="icon" media="(prefers-color-scheme: dark)" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22 viewBox=%220 0 32 32%22%3E %3Crect width=%2232%22 height=%2232%22 fill=%22%2317101F%22/%3E %3Cg transform=%22translate%280.00 0.00%29 scale%280.5000%29%22%3E %3Cpath d=%22M14.00 52.00 L14.00 15.00 L32.00 35.00 L50.00 15.00 L50.00 52.00%22 fill=%22none%22 stroke=%22%23DAD4E3%22 stroke-width=%228.0%22 stroke-linejoin=%22round%22 stroke-linecap=%22round%22/%3E %3Crect x=%225.00%22 y=%2252.50%22 width=%2218%22 height=%225%22 rx=%221.6%22 fill=%22%23DAD4E3%22/%3E %3Crect x=%2243.50%22 y=%2252.50%22 width=%2213%22 height=%225%22 rx=%221.2%22 fill=%22%23C9A567%22/%3E %3Ccircle cx=%2214%22 cy=%2215%22 r=%225.4%22 fill=%22%23DAD4E3%22/%3E %3Ccircle cx=%2232%22 cy=%2235%22 r=%225.4%22 fill=%22%23C9A567%22/%3E %3Ccircle cx=%2250%22 cy=%2215%22 r=%225.4%22 fill=%22%23DAD4E3%22/%3E %3C/g%3E %3C/svg%3E">
 
   <!-- Open Graph / Twitter (link previews) -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="MorphBench — Manipulation With Any Morphology">
   <meta property="og:description" content="A manipulation benchmark across 190 modular robot-arm morphologies. Build an arm in your browser and render it live in 3D.">
   <meta property="og:url" content="https://morphbench.github.io/">
-  <meta property="og:image" content="https://morphbench.github.io/assets/hero/hero_poster.jpg">
+  <meta property="og:image" content="https://morphbench.github.io/assets/hero/hero_snap_1920x360_poster.jpg">
   <meta name="twitter:card" content="summary_large_image">
 
   <!-- Theme before first paint (no flash): saved choice, else the system's. -->
@@ -39,17 +40,15 @@
 
   <!-- Stylesheets -->
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="graph-editor.css">
+  <link rel="stylesheet" href="lynx-canvas.css">
   <link rel="stylesheet" href="control-panel.css">
 
-  <!-- Scripts are deferred so the page paints before ~1 MB of JS is parsed;
+  <!-- Scripts are deferred so the page paints before the JS is parsed;
        they still run in this order, and main.js (a module) runs last. -->
   <script defer src="theme.js"></script>
-  <script defer src="vendor/cytoscape.min.js"></script>
   <script defer src="vendor/three.min.js"></script>
   <script defer src="vendor/OrbitControls.js"></script>
   <script defer src="viewer.js"></script>
-  <script defer src="graph-editor.js"></script>
   <script type="module" src="main.js"></script>
 </head>
 <body>
@@ -59,10 +58,13 @@
   <!-- Floating top bar: name, sections, theme -->
   <header class="topbar" id="topbar">
     <a class="brand" href="#top" aria-label="MorphBench, back to top">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="var(--accent)"/>
-        <path d="M8 24V9l8 9 8-9v15" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="16" cy="18" r="2.4" fill="var(--attn)"/>
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M14 52V15l18 20 18-20v37" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+        <rect x="6" y="52.5" width="16" height="5" rx="1.6" fill="var(--accent)"/>
+        <rect x="44.5" y="52.5" width="11" height="5" rx="1.2" fill="var(--attn)"/>
+        <circle cx="14" cy="15" r="5.6" fill="var(--bg, #F6F4EB)" stroke="var(--accent)" stroke-width="2.8"/>
+        <circle cx="32" cy="35" r="5.6" fill="var(--attn)" stroke="var(--accent)" stroke-width="2.8"/>
+        <circle cx="50" cy="15" r="5.6" fill="var(--bg, #F6F4EB)" stroke="var(--accent)" stroke-width="2.8"/>
       </svg>
       <span class="brand-name">MorphBench</span>
     </a>
@@ -114,8 +116,8 @@
 
     <!-- 2. Hero banner video -->
     <figure class="hero-banner hero-rise" aria-label="Robot arms of different morphologies performing the benchmark tasks">
-      <video id="hero-video" autoplay muted loop playsinline poster="assets/hero/hero_poster.jpg" width="1120" height="208">
-        <source src="assets/hero/hero_banner.mp4" type="video/mp4">
+      <video id="hero-video" autoplay muted loop playsinline poster="assets/hero/hero_snap_1920x360_poster.jpg" width="1920" height="360">
+        <source src="assets/hero/hero_snap_1920x360.mp4" type="video/mp4">
       </video>
     </figure>
 
@@ -125,22 +127,26 @@
         <div class="demo-head-text">
           <h2 class="section-title" id="demo-title">Interactive demo</h2>
           <p class="demo-hint">
-            Edit the graph (click a joint or link, drag or click <em>Add Joint</em>), then pose the arm with the sliders.
+            Build a Lynx arm as a chain of modules: drop a joint or link onto the arm, turn a joint with its value,
+            or click a module for all its settings. Drag the canvas to pan, Ctrl + scroll or pinch to zoom. The 3D model
+            rebuilds with the real Lynx builder as you go; pose it with the sliders.
           </p>
         </div>
         <p class="hint-keys" aria-label="Keyboard shortcuts">
           <span class="hint-keys-label">Keys:</span>
-          <span class="hint-key"><kbd>G</kbd> generate</span>
-          <span class="hint-key"><kbd>M</kbd> random model</span>
+          <span class="hint-key"><kbd>A</kbd> add joint</span>
+          <span class="hint-key"><kbd>Del</kbd> delete joint</span>
+          <span class="hint-key"><kbd>Ctrl</kbd><kbd>Z</kbd> undo</span>
+          <span class="hint-key"><kbd>M</kbd> random arm</span>
           <span class="hint-key"><kbd>P</kbd> random pose</span>
           <span class="hint-key"><kbd>0</kbd> zero pose</span>
-          <span class="hint-key"><kbd>V</kbd> reset view</span>
-          <span class="hint-key"><kbd>Del</kbd> delete joint</span>
-          <span class="hint-key"><kbd>Esc</kbd> close</span>
+          <span class="hint-key"><kbd>F</kbd> fit arm</span>
+          <span class="hint-key"><kbd>V</kbd> reset 3D view</span>
+          <span class="hint-key"><kbd>Esc</kbd> close menu</span>
         </p>
       </div>
 
-      <div class="demo-card">
+      <div class="demo-card studio">
 
         <!-- Loading / error state for the demo only; the rest of the page is usable meanwhile -->
         <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
@@ -149,40 +155,43 @@
           <noscript><div class="loading-text">The interactive demo needs JavaScript.</div></noscript>
         </div>
 
-        <!-- 3D viewer with floating joint sliders and a status HUD -->
-        <div class="viewer-wrapper">
-          <div class="viewer-stage">
-            <div id="viewer-container" class="demo-viewer" role="img"
-                 aria-label="3D view of the generated arm. Drag to orbit, scroll or pinch to zoom, right-drag to pan."></div>
+        <!-- The arm at a glance, presets and history, export (lynx-canvas.js) -->
+        <div class="studio-bar" id="studio-bar"></div>
 
-            <!-- Status (was the fixed bottom bar): sits where you look -->
-            <div class="viewer-hud" id="viewer-hud" data-model="none">
-              <span class="hud-stat"><span class="hud-dot" aria-hidden="true"></span><span id="status-model">Model: not loaded</span></span>
-              <span class="hud-stat" id="status-joints">Joints: --</span>
-              <span class="hud-stat" id="status-fps">FPS: --</span>
-              <span class="hud-sep" aria-hidden="true"></span>
-              <button id="reset-view-btn" class="hud-btn" type="button" title="Reset view (V)" aria-label="Reset view">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
-                <span class="hud-btn-label">View</span>
-              </button>
-              <button id="log-toggle" class="hud-btn" type="button" aria-expanded="false" aria-controls="log-panel">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-                <span class="hud-btn-label">Log</span>
-              </button>
-            </div>
+        <div class="studio-body">
+          <!-- Module palette, the chain, the inspector (lynx-canvas.js) -->
+          <div class="canvas-pane" id="canvas-pane"></div>
 
-            <!-- Collapsible debug log -->
-            <div id="log-panel" class="log-panel hidden">
-              <div id="log-content" class="log-content" role="log"></div>
+          <!-- 3D viewer with floating joint sliders and a status HUD -->
+          <div class="viewer-wrapper">
+            <div class="viewer-stage">
+              <div id="viewer-container" class="demo-viewer" role="img"
+                   aria-label="3D view of the arm. Drag to orbit, Ctrl + scroll or pinch to zoom, right-drag to pan."></div>
+
+              <div class="viewer-hud" id="viewer-hud" data-model="none">
+                <span class="hud-stat"><span class="hud-dot" aria-hidden="true"></span><span id="status-model">Model: not loaded</span></span>
+                <span class="hud-stat" id="status-joints">Joints: --</span>
+                <span class="hud-stat" id="status-fps">FPS: --</span>
+                <span class="hud-sep" aria-hidden="true"></span>
+                <button id="reset-view-btn" class="hud-btn" type="button" title="Reset view (V)" aria-label="Reset view">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+                  <span class="hud-btn-label">View</span>
+                </button>
+                <button id="log-toggle" class="hud-btn" type="button" aria-expanded="false" aria-controls="log-panel">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                  <span class="hud-btn-label">Log</span>
+                </button>
+              </div>
+
+              <div id="log-panel" class="log-panel hidden">
+                <div id="log-content" class="log-content" role="log"></div>
+              </div>
             </div>
-          </div>
-          <div class="viewer-overlay" aria-label="Joint control">
-            <div id="panel-container" class="control-panel-wrap"></div>
+            <div class="viewer-overlay" aria-label="Joint control">
+              <div id="panel-container" class="control-panel-wrap"></div>
+            </div>
           </div>
         </div>
-
-        <!-- Graph editor: palette, morphology graph, model actions -->
-        <div id="graph-container" class="demo-graph"></div>
       </div>
     </section>
 
@@ -196,9 +205,9 @@
         <p>Most manipulation policies are tied to one fixed robot body. MorphBench makes the body
         a controlled variable: you compose an arm from parametric tube modules &mdash; straight,
         30&deg;, 45&deg;, and offset bends &mdash; across 4-, 5-, and 6-joint designs, for 190
-        morphologies in total. On this page you can wire up a morphology in the node-graph editor,
-        hit <strong>Generate</strong> to build its MJCF model, and drive each joint with live
-        sliders in a three.js viewer, all in the browser. The benchmark pairs these bodies with
+        morphologies in total. On this page you can compose a morphology from joint and link modules;
+        the browser builds its MJCF model with the same Lynx builder the benchmark uses, and you can
+        drive each joint with live sliders in a three.js viewer. The benchmark pairs these bodies with
         four tasks &mdash; reach, push-cube, a dynamic ball-in-cup, and a deformable-object flip
         &mdash; to study policy representations that generalize across body structure rather than
         assuming a single robot, with the same modules 3D-printed and tracked via OptiTrack for a

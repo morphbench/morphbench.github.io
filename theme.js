@@ -5,7 +5,7 @@
  *   no data-theme                      follow prefers-color-scheme
  *
  * Fires `morphbench:theme` on document whenever the effective theme may have
- * changed, so canvas-drawn parts (three.js scene, cytoscape graph) can re-read
+ * changed, so canvas-drawn parts (the three.js scene) can re-read
  * their colours from the CSS tokens.
  */
 (function () {
