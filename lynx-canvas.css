@@ -787,9 +787,9 @@
 .quick button.is-on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .quick-wide button { flex: 1; height: 28px; font: 500 var(--t-sm)/1 var(--font); }
 
-.swatches { display: flex; gap: 8px; }
-.swatch { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--sw); box-shadow: inset 0 0 0 2px var(--card); }
-.swatch.is-on { box-shadow: inset 0 0 0 2px var(--card), 0 0 0 2px var(--accent); }
+.tube-finish { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font: 500 11.5px/1 var(--font); color: var(--ink-2); cursor: help; white-space: nowrap; }
+.tube-finish-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--line-strong); background: #101012; }
+.tube-finish[data-finish="print"] .tube-finish-dot { background: #38383b; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .share { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--ink-2); font: 500 11.5px/1 var(--font); }
@@ -910,8 +910,6 @@
 .line-ctl { flex: 1; min-width: 0; }
 .line-ctl .segmented button { height: 26px; }
 .sheet-line-split { justify-content: space-between; }
-.sheet-line-split .swatches { gap: 6px; }
-.sheet-line-split .swatch { width: 20px; height: 20px; }
 
 /* the status: a pill in the header (tooltip has the sentence) */
 .sheet-alert { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 4px; border-radius: 999px; font: 600 10.5px/1 var(--font); flex: none; cursor: help; white-space: nowrap; }

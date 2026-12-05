@@ -282,10 +282,13 @@ function groupCapsuleChains(geoms) {
 
 /**
  * The builder's tube visuals: per tube body, the lynx_tube{j}_seg_{k}_visual
- * cylinders in segment order, joined into one centre line so the tube renders
- * as one smooth mesh (the clamp meshes at both ends are drawn as meshes).
+ * cylinders in segment order (the end segments included), joined into one
+ * centre line so the tube renders as one smooth mesh; the clamp visuals at both
+ * ends (lynx_tube{j}_seg_{k}_clamp) are drawn as meshes.
  */
 const TUBE_VISUAL_RE = /^lynx_tube(\d+)_seg_(\d+)_visual$/;
+/** three.js finish of the Lynx tube materials (same values as MuJoCode's lynxFinish). */
+const TUBE_FINISH = { lynx_tube_cf: { roughness: 0.3, metalness: 0.1 }, lynx_tube_print: { roughness: 0.85, metalness: 0 } };
 function groupTubeSegments(geoms) {
   const byBody = new Map();
   for (const g of geoms) {
@@ -712,7 +715,10 @@ class MuJoCoViewer {
    */
   _material(rgba, materialName) {
     const mat = materialName && this.model && this.model.materials[materialName];
-    const key = rgba.join(' ') + (mat ? ` ${mat.specular} ${mat.shininess}` : '');
+    // Lynx tubes (cf70-astar): the finishes MuJoCode's renderer uses, rather than the generic mapping below
+    // (glossy clear-coated carbon fibre; matt printed PETG-CF).
+    const fin = TUBE_FINISH[materialName];
+    const key = rgba.join(' ') + (mat ? ` ${mat.specular} ${mat.shininess}` : '') + (fin ? ` ${materialName}` : '');
     let m = this._materials.get(key);
     if (!m) {
       const transparent = rgba[3] < 1.0;
@@ -720,8 +726,8 @@ class MuJoCoViewer {
         color: new THREE.Color(rgba[0], rgba[1], rgba[2]),
         opacity: rgba[3],
         transparent,
-        roughness: mat ? 0.92 - 0.6 * mat.shininess : 0.55,
-        metalness: mat ? 0.15 + 0.5 * mat.specular : 0.15,
+        roughness: fin ? fin.roughness : mat ? 0.92 - 0.6 * mat.shininess : 0.55,
+        metalness: fin ? fin.metalness : mat ? 0.15 + 0.5 * mat.specular : 0.15,
         side: transparent ? THREE.DoubleSide : THREE.FrontSide,
       });
       this._materials.set(key, m);

@@ -14,6 +14,8 @@ License text: lynx-official-Apache-2.0.txt.
 Additional official base and 900_no_gripper wrist adapter meshes.
 Original base is visual-only on the existing mounting plane; axes and TCP unchanged.
 
-clamp_0226.stl: tube clamp from LynxRobotics / MorphBench (lynx2/morph/assets).
+lynx_clamp70_visual.stl: visual of the official Lynxmotion 70 mm tube clamp, self-modelled in FreeCAD from
+dimensions measured on Lynxmotion's public SES-P-A-900-6DOF STEP (not derived from its geometry); tube look
+cf70-astar, 2026-12-05.
 ps_front.stl, ps_body.stl: the lynx-hw-v2 push stick (round 3), visual meshes in mm, from LynxRobotics-v2
 (lynx2/hardware/assets/push_stick_r3).

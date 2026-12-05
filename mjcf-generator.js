@@ -14,14 +14,17 @@
  * generateMJCF() does what MuJoCode's applyLynxMorphology does with a chain:
  * EE body at the chain's end frame, chain under lynx_base, actuators replaced,
  * then refineLynxVisuals (official joint shells/caps over the lynxg1_joint*
- * geoms, physical housing cylinders hidden, tubes in the lynx_tube material).
- * Two site additions, both outside the builder: joint ranges from the lab
- * calibration by joint index (the sliders need ranges), and a tube keeps its
- * own rgba when the config sets tube_colors for it (the editor's colour field).
+ * geoms, physical housing cylinders hidden). Tubes come from the builder in
+ * the tube look cf70-astar (2026-12-05): a straight tube is the official
+ * carbon-fibre tube (lynx_tube_cf, r 0.035), a bent one the printed A* tube
+ * (lynx_tube_print, r 0.034925), each end a cylinder plus the official clamp
+ * visual (lynx_clamp70_visual, lynx_metal); tube_colors is not used.
+ * One site addition outside the builder: joint ranges from the lab
+ * calibration by joint index (the sliders need ranges).
  *
  * The config uses the builder's own keys (num_joints, genotype_joints,
  * genotype_tube, rotation_angles, l{k}_end_point_pos, l{k}_end_point_theta,
- * l{k}_dual_point_distance | dual_point_distance, tube_colors, ...). Missing
+ * l{k}_dual_point_distance | dual_point_distance, ...). Missing
  * keys come from the lab description; nothing else is renamed or converted.
  *
  * Also here: locating a builder error on a joint / link, and a cheap rest-pose
@@ -42,7 +45,8 @@ export const TABLE_TOP_Z = 0.61801;
 export const JOINT_LIMITS_DEG = LYNX_TEMPLATE.jointLimitsDeg;
 export const JOINT_LIMITS_SOURCE = LYNX_TEMPLATE.jointLimitsSource;
 export const LAB_DESCRIPTION = LYNX_TEMPLATE.labDescription;
-export const MESH_NAME = 'clamp_0226';
+/** The tube-end clamp visual (official aluminium clamp, cf70-astar). */
+export const MESH_NAME = 'lynx_clamp70_visual';
 /** { profile, repository, commit, pushTool }: the hardware version every generated arm has. */
 export const HARDWARE = LYNX_TEMPLATE.hardware;
 
@@ -75,12 +79,6 @@ export function describeMorphology(cfg = {}) {
   const d = clone(LAB_DESCRIPTION);
   for (const [k, v] of Object.entries(cfg)) {
     if (v === undefined || v === null) continue;
-    if (k === 'tube_colors' && Array.isArray(v)) {
-      // Per-link override: unset entries keep the lab value.
-      d.tube_colors = (d.tube_colors || []).slice();
-      v.forEach((c, i) => { if (Array.isArray(c)) d.tube_colors[i] = c.slice(); });
-      continue;
-    }
     d[k] = clone(v);
   }
   return d;
@@ -126,10 +124,10 @@ const attrString = (a) => Object.entries(a).map(([k, v]) => ` ${k}="${v}"`).join
 
 /**
  * MuJoCode refineLynxVisuals for the chain XML (the base part is already in
- * the template), plus the site's per-tube colour. Shells/caps are appended at
- * the end of their parent body, as MuJoCode does.
+ * the template). Shells/caps are appended at the end of their parent body, as
+ * MuJoCode does; tube visuals keep the builder's cf70-astar materials.
  */
-function refineChain(xml, customTubeRgba) {
+function refineChain(xml) {
   const out = [];
   const stack = [];   // open bodies: { name, extra: [] }
   let last = 0;
@@ -166,12 +164,6 @@ function refineChain(xml, customTubeRgba) {
       }
     }
     if (parent.name.startsWith('joint') && (a.contype || '0') === '0' && !name.startsWith('official_')) a.rgba = '0 0 0 0';
-    const tube = /^lynx_tube(\d+)_seg_\d+_visual$/.exec(name);
-    if (tube) {
-      const custom = customTubeRgba[Number(tube[1]) - 1];
-      if (custom) a.rgba = custom.join(' ');
-      else { delete a.rgba; a.material = 'lynx_tube'; }
-    }
     out.push(`<geom${attrString(a)}/>`);
   }
   out.push(xml.slice(last));
@@ -206,8 +198,7 @@ export function generateMJCF(cfg) {
     /^<body name="ee_cylinder" pos="[^"]*" quat="[^"]*">/,
     `<body name="ee_cylinder" pos="${chain.endPosition.join(' ')}" quat="${chain.endQuaternion.join(' ')}">`,
   );
-  const custom = Array.isArray(cfg.tube_colors) ? cfg.tube_colors.map((c) => (Array.isArray(c) ? c : null)) : [];
-  const body = applyJointLimits(refineChain(chain.prefix + ee + chain.suffix, custom));
+  const body = applyJointLimits(refineChain(chain.prefix + ee + chain.suffix));
   const tail = LYNX_TEMPLATE.tail.replace(/<\/mujoco>\s*$/, `${hardwareXml()}</mujoco>`);
   return LYNX_TEMPLATE.head + body + LYNX_TEMPLATE.mid + chain.actuators + tail;
 }

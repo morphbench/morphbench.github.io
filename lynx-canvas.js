@@ -40,7 +40,8 @@
 import {
   MAX_JOINTS, LAB_DESCRIPTION, JOINT_LIMITS_DEG, HARDWARE, jointClass, motorFor, describeMorphology,
 } from './mjcf-generator.js';
-import { buildLynxChain } from './lynx-morphology.js';
+import { buildLynxChain, lynxTubeStraight } from './lynx-morphology.js';
+import { zipStore } from './zip-store.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const HISTORY_MAX = 100;
@@ -56,15 +57,14 @@ const CATALOGUE_ANGLES = [-180, -120, -90, -60, 0, 60, 90, 120, 180];
 /** MuJoCode's Lynx editor bounds for the tube fields (input min / max). */
 const TUBE_BOUNDS = { y: [-0.2, 0.2], z: [0.1, 0.36], theta: [-180, 180], dual: [0.01, 0.2] };
 
-/** Tube colours; null = the builder's lynx_tube material (graphite). */
-const TUBE_COLORS = [
-  { id: 'graphite', label: 'Graphite', rgba: null, css: '#242529' },
-  { id: 'chalk', label: 'Chalk', rgba: [0.93, 0.91, 0.86, 1], css: '#edE8db' },
-  { id: 'violet', label: 'Dusk violet', rgba: [0.31, 0.24, 0.4, 1], css: '#4f3d66' },
-  { id: 'brass', label: 'Brass', rgba: [0.79, 0.65, 0.4, 1], css: '#c9a666' },
-  { id: 'slate', label: 'Slate', rgba: [0.36, 0.4, 0.47, 1], css: '#5c6678' },
-];
-const colorOf = (rgba) => TUBE_COLORS.find((c) => (c.rgba ? rgba && c.rgba.every((v, i) => Math.abs(v - rgba[i]) < 1e-3) : !rgba)) || null;
+/**
+ * Tube look cf70-astar (2026-12-05): the shape picks the tube. Straight = the official carbon-fibre tube
+ * (70 x 67 mm), bent = the printed A* tube (OD 69.85 mm); both end in the official aluminium clamp. The
+ * builder sets the materials (lynx_tube_cf / lynx_tube_print), so there is no tube colour to choose.
+ */
+const tubeFinish = (t) => (lynxTubeStraight({ l1_end_point_pos: t.end, l1_end_point_theta: t.theta }, 1)
+  ? { id: 'cf', label: 'Carbon-fibre tube', title: 'Straight: the official Lynxmotion carbon-fibre tube, 70 x 67 mm (visual r 35 mm, collision r 42 mm)' }
+  : { id: 'print', label: 'Printed A* tube', title: 'Bent: the printed A* tube, OD 69.85 mm (visual r 34.9 mm, collision r 41.9 mm)' });
 
 const CLASS_LABEL = { massive: 'Massive', standard: 'Standard', lite: 'Lite' };
 
@@ -80,7 +80,7 @@ const nextUid = (p) => `${p}${++UID}`;
 
 function link(kind = 'direct', shape = 'straight') {
   const s = TUBE_SHAPES[shape];
-  return { kind, end: s.end.slice(), theta: s.theta, dual: 0.05, color: null, uid: nextUid('L') };
+  return { kind, end: s.end.slice(), theta: s.theta, dual: 0.05, uid: nextUid('L') };
 }
 
 /** Give `next` the module uids of `prev` by position, so loading a preset morphs the chain. */
@@ -108,7 +108,6 @@ export function stateFromConfig(cfg) {
       end: (d[`l${k}_end_point_pos`] ?? [0, 0, 0.36]).map(Number),
       theta: Number(d[`l${k}_end_point_theta`] ?? 0),
       dual: Number(d[`l${k}_dual_point_distance`] ?? d.dual_point_distance ?? 0.15),
-      color: Array.isArray(cfg.tube_colors?.[i]) ? cfg.tube_colors[i].slice() : null,
       uid: nextUid('L'),
     };
   });
@@ -137,7 +136,6 @@ export function configFromState(s) {
     if (duals.length > 1) cfg[`l${k}_dual_point_distance`] = l.dual;
   }
   if (duals.length === 1) cfg.dual_point_distance = duals[0];
-  if (tubes.some((t) => t.l.color)) cfg.tube_colors = s.links.map((l) => (l.kind === 'tube' && l.color ? l.color.slice() : null));
   return cfg;
 }
 
@@ -556,7 +554,8 @@ export class LynxCanvas {
     this.exportMenu = h('div', { class: 'export-menu', role: 'menu', hidden: true },
       h('button', { type: 'button', role: 'menuitem', onclick: () => this._export('yaml') }, h('span', { text: 'Config' }), h('code', { text: '.yaml' })),
       h('button', { type: 'button', role: 'menuitem', onclick: () => this._export('json') }, h('span', { text: 'Config' }), h('code', { text: '.json' })),
-      h('button', { type: 'button', role: 'menuitem', onclick: () => this._export('mjcf') }, h('span', { text: 'MuJoCo model' }), h('code', { text: '.xml' })));
+      h('button', { type: 'button', role: 'menuitem', onclick: () => this._export('mjcf') }, h('span', { text: 'MuJoCo model' }), h('code', { text: '.xml' })),
+      h('button', { type: 'button', role: 'menuitem', title: 'The model with every mesh it references (assets/lynx/*.stl) and the mesh notices', onclick: () => this._export('zip') }, h('span', { text: 'Model + meshes' }), h('code', { text: '.zip' })));
     this.exportBtn = h('button', { type: 'button', class: 'bar-btn bar-primary', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); this._toggleExport(); } }, icon('export'), h('span', { text: 'Export' }));
     document.addEventListener('click', (e) => { if (!this.exportMenu.hidden && !this.exportMenu.contains(e.target)) this._toggleExport(false); });
     b.append(
@@ -576,10 +575,17 @@ export class LynxCanvas {
     this._toggleExport(false);
     const cfg = this.config();
     const base = `lynx_${this.n}J`;
-    if (kind === 'mjcf') {
+    if (kind === 'mjcf' || kind === 'zip') {
       const xml = this.opts.mjcf ? this.opts.mjcf(cfg) : null;
       if (!xml) return;
-      download(`${base}.xml`, `<!-- Lynx ${this.n}-joint arm from the MorphBench site editor. Hardware ${HARDWARE.profile} (${HARDWARE.repository} ${HARDWARE.commit}), with the push stick. Meshes: assets/lynx/*.stl next to this file (see assets/lynx/NOTICE.txt). Actuators: the builder's position servos; the measured servo response is not part of this file. -->\n${xml}`, 'application/xml');
+      const text = `<!-- Lynx ${this.n}-joint arm from the MorphBench site editor. Hardware ${HARDWARE.profile} (${HARDWARE.repository} ${HARDWARE.commit}), with the push stick. Meshes: assets/lynx/*.stl next to this file (see assets/lynx/NOTICE.txt). Actuators: the builder's position servos; the measured servo response is not part of this file. -->\n${xml}`;
+      if (kind === 'mjcf') { download(`${base}.xml`, text, 'application/xml'); return; }
+      // Model + meshes: every file the XML references (assets/lynx/*.stl) and the mesh notices, next to it.
+      const files = [...new Set([...xml.matchAll(/\sfile="([^"]+)"/g)].map((m) => m[1]))].concat(['assets/lynx/NOTICE.txt', 'assets/lynx/LICENSE-Apache-2.0.txt']);
+      Promise.all(files.map((f) => fetch(f).then((r) => { if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`); return r.arrayBuffer(); })
+        .then((b) => ({ name: `${base}/${f}`, data: new Uint8Array(b) }))))
+        .then((meshes) => download(`${base}.zip`, zipStore([{ name: `${base}/${base}.xml`, data: text }, ...meshes]), 'application/zip'))
+        .catch((err) => this._hint('export', `Export failed: ${err.message}`));
     } else if (kind === 'json') download(`${base}.json`, JSON.stringify(cfg, null, 2) + '\n', 'application/json');
     else download(`${base}.yaml`, toYaml(cfg), 'text/yaml');
   }
@@ -891,7 +897,7 @@ export class LynxCanvas {
     return {
       el, hit, tag,
       update: () => {
-        const t = l(), sig = JSON.stringify([t.end, t.theta, t.dual, t.color]);
+        const t = l(), sig = JSON.stringify([t.end, t.theta, t.dual]);
         if (sig === lastSig) return;
         lastSig = sig;
         drawTubeMini(mini, t);
@@ -1082,9 +1088,7 @@ export class LynxCanvas {
       ...Object.entries(TUBE_SHAPES).map(([id, sh]) => shapeBtn(id, sh.label, `Catalogue shape: end at y ${sh.end[1]} z ${sh.end[2]}, ${sh.theta}°`,
         () => this._tryEdit((st) => { st.links[k - 1].end = sh.end.slice(); st.links[k - 1].theta = sh.theta; }, { key: `shape-${k}` }))));
     const custom = h('span', { class: 'seg-custom', text: 'custom', title: 'Edited away from the catalogue shapes' });
-    const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Tube colour', title: `writes tube_colors[${k - 1}]` }, TUBE_COLORS.map((c) =>
-      h('button', { type: 'button', role: 'radio', class: 'swatch', 'data-c': c.id, title: c.rgba ? `${c.label} (rgba ${c.rgba.join(' ')})` : `${c.label} (the builder's tube material)`, style: `--sw:${c.css}`,
-        onclick: () => this.commit(() => { this.state.links[k - 1].color = c.rgba ? c.rgba.slice() : null; }, { key: `color-${k}` }) }, h('span', { class: 'sr', text: c.label }))));
+    const finish = h('span', { class: 'tube-finish' }, h('i', { class: 'tube-finish-dot', 'aria-hidden': 'true' }), h('span', { class: 'tube-finish-text' }));
     const share = h('button', { type: 'button', class: 'share', role: 'switch', title: 'Same handle length for all tubes (writes dual_point_distance)', onclick: () => { this.shareHandle = !this.shareHandle; this._renderSheet(); } },
       h('span', { class: 'share-box', 'aria-hidden': 'true' }), h('span', { text: 'Same handle' }));
     const heroSvg = s('svg', { class: 'tube-mini', width: 30, height: 30, viewBox: '0 0 30 30', 'aria-hidden': 'true' });
@@ -1093,7 +1097,7 @@ export class LynxCanvas {
       h('div', { class: 'sheet-block' }, h('div', { class: 'seg-wrap', title: `writes genotype_tube[${k - 1}] and the end point` }, shapes, custom)),
       editor.el,
       h('div', { class: 'fields5' }, fx.cell, fy.cell, fz.cell, ft.cell, fd.cell),
-      h('div', { class: 'sheet-line sheet-line-split' }, swatches, share));
+      h('div', { class: 'sheet-line sheet-line-split' }, finish, share));
     const head = sh.el.querySelector('.sheet-head');
     head.classList.add('head-tube');
     let lastSig = null;
@@ -1107,8 +1111,8 @@ export class LynxCanvas {
         fx.set(t.end[0]); fy.set(t.end[1]); fz.set(t.end[2]); ft.set(t.theta); fd.set(t.dual);
         drawTubeMini(heroSvg, t); headDim.set(tubeLength(t));
         editor.update();
-        const col = colorOf(t.color);
-        for (const b of swatches.children) { const on = col && b.dataset.c === col.id; b.classList.toggle('is-on', !!on); b.setAttribute('aria-checked', String(!!on)); }
+        const fin = tubeFinish(t);
+        finish.dataset.finish = fin.id; finish.title = fin.title; finish.lastChild.textContent = fin.label;
         const shapeNow = Object.entries(TUBE_SHAPES).find(([, s2]) => s2.theta === t.theta && s2.end.every((v, i) => Math.abs(v - t.end[i]) < 1e-9));
         for (const b of shapes.children) { const on = !!(shapeNow && shapeNow[0] === b.dataset.shape); b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); }
         custom.hidden = !!shapeNow;
@@ -1257,12 +1261,10 @@ export class LynxCanvas {
     const draw = () => {
       const t = lk(), f = tubeFrame(t), pts = tubeCurve(t, 48);
       const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[1]).toFixed(1)} ${Y(p[2]).toFixed(1)}`).join(' ');
-      const col = colorOf(t.color);
       const th = (t.theta * Math.PI) / 180;
       const ex = X(t.end[1]), ez = Y(t.end[2]);
       const gx = ex + Math.sin(th) * RING, gz = ez - Math.cos(th) * RING;
       at(elEdge, { d }); at(elTube, { d });
-      elTube.style.stroke = col && col.rgba ? col.css : '';
       at(elH0, { x1: X(f.p0[1]), y1: Y(f.p0[2]), x2: X(f.p1[1]), y2: Y(f.p1[2]) });
       at(elH1, { x1: X(f.p3[1]), y1: Y(f.p3[2]), x2: X(f.p2[1]), y2: Y(f.p2[2]) });
       at(elRing, { cx: ex, cy: ez });
@@ -1555,8 +1557,6 @@ export class LynxCanvas {
       g.el.setAttribute('class', `lk lk-${kind}${it && this.selected === it.id ? ' is-selected' : ''}${st ? ` has-${st.cls}` : ''}`);
       const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
       g.halo.setAttribute('d', d); g.edge.setAttribute('d', d); g.body.setAttribute('d', d);
-      const col = l && l.kind === 'tube' ? colorOf(l.color) : null;
-      g.body.style.stroke = col && col.rgba ? col.css : '';
       const w = this._widths && this._widths.get(uid);
       g.body.style.strokeWidth = w ? `${w}px` : '';
       g.halo.style.strokeWidth = w ? `${w + 14}px` : '';
@@ -2287,9 +2287,8 @@ function drawTubeMini(svg, l) {
     const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) || 1, hx = (-dy / n) * B * 0.16, hy = (dx / n) * B * 0.16;
     return `M${(a[0] - hx).toFixed(1)} ${(a[1] - hy).toFixed(1)}L${(a[0] + hx).toFixed(1)} ${(a[1] + hy).toFixed(1)}`;
   };
-  const col = colorOf(l.color);
   svg.replaceChildren(
-    s('path', { class: 'tm-body', d, style: col && col.rgba ? `stroke:${col.css}` : null, 'stroke-width': (B * 0.15).toFixed(1) }),
+    s('path', { class: 'tm-body', d, 'stroke-width': (B * 0.15).toFixed(1) }),
     s('path', { class: 'tm-ring', d: ring(q[0], q[1]) + ring(q[q.length - 1], q[q.length - 2]), 'stroke-width': (B * 0.08).toFixed(1) }));
 }
 
