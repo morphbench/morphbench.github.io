@@ -47,7 +47,7 @@ export const JOINT_LIMITS_SOURCE = LYNX_TEMPLATE.jointLimitsSource;
 export const LAB_DESCRIPTION = LYNX_TEMPLATE.labDescription;
 /** The tube-end clamp visual (official aluminium clamp, cf70-astar). */
 export const MESH_NAME = 'lynx_clamp70_visual';
-/** { profile, repository, commit, pushTool }: the hardware version every generated arm has. */
+/** { profile, repository, commit, pushTool, tool }: the hardware version every generated arm has (tool: the magnetic stick). */
 export const HARDWARE = LYNX_TEMPLATE.hardware;
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -182,7 +182,7 @@ function applyJointLimits(xml) {
 
 /** The hardware label as MuJoCo custom text (readable from the compiled model). */
 function hardwareXml() {
-  const text = { hardware_profile: HARDWARE.profile, hardware_repository: HARDWARE.repository, hardware_commit: HARDWARE.commit };
+  const text = { hardware_profile: HARDWARE.profile, hardware_repository: HARDWARE.repository, hardware_commit: HARDWARE.commit, hardware_tool: HARDWARE.tool };
   return `  <custom>${Object.entries(text).map(([name, data]) => `<text name="${name}" data="${data}"/>`).join('')}</custom>\n`;
 }
 

@@ -17,5 +17,6 @@ Original base is visual-only on the existing mounting plane; axes and TCP unchan
 lynx_clamp70_visual.stl: visual of the official Lynxmotion 70 mm tube clamp, self-modelled in FreeCAD from
 dimensions measured on Lynxmotion's public SES-P-A-900-6DOF STEP (not derived from its geometry); tube look
 cf70-astar, 2026-12-05.
-ps_front.stl, ps_body.stl: the lynx-hw-v2 push stick (round 3), visual meshes in mm, from LynxRobotics-v2
-(lynx2/hardware/assets/push_stick_r3).
+ps_front.stl, ps_body.stl: the magnetic breakaway push stick (front piece and stick body), visual meshes in mm,
+tessellated from the STEP of le-wm subprojects/lynx-push-stick mag_cad.py (f8594ed) by MuJoCode
+(hardware/lynx-magnetic); 2026-12-05.

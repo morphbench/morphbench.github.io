@@ -578,7 +578,7 @@ export class LynxCanvas {
     if (kind === 'mjcf' || kind === 'zip') {
       const xml = this.opts.mjcf ? this.opts.mjcf(cfg) : null;
       if (!xml) return;
-      const text = `<!-- Lynx ${this.n}-joint arm from the MorphBench site editor. Hardware ${HARDWARE.profile} (${HARDWARE.repository} ${HARDWARE.commit}), with the push stick. Meshes: assets/lynx/*.stl next to this file (see assets/lynx/NOTICE.txt). Actuators: the builder's position servos; the measured servo response is not part of this file. -->\n${xml}`;
+      const text = `<!-- Lynx ${this.n}-joint arm from the MorphBench site editor. Hardware ${HARDWARE.profile} (${HARDWARE.repository} ${HARDWARE.commit}), with the magnetic breakaway push stick (rigid in simulation). Meshes: assets/lynx/*.stl next to this file (see assets/lynx/NOTICE.txt). Actuators: the builder's position servos; the measured servo response is not part of this file. -->\n${xml}`;
       if (kind === 'mjcf') { download(`${base}.xml`, text, 'application/xml'); return; }
       // Model + meshes: every file the XML references (assets/lynx/*.stl) and the mesh notices, next to it.
       const files = [...new Set([...xml.matchAll(/\sfile="([^"]+)"/g)].map((m) => m[1]))].concat(['assets/lynx/NOTICE.txt', 'assets/lynx/LICENSE-Apache-2.0.txt']);
@@ -1138,7 +1138,7 @@ export class LynxCanvas {
     const sh = this._sheetShell(h('span', { class: base ? 'base-plinth mini' : 'ee-tool mini' }), base ? 'Base' : 'End effector', base ? 'table top' : `on J${this.n}`, null,
       h('p', { class: 'sec-note', text: base
         ? 'Part of the lab scene, on the table top (0.618 m). J1 sits on it and is always inline.'
-        : `Push stick (${HARDWARE.profile}) on the last joint's output face: black front piece, orange stick body with its markers. The TCP is the centre of the tip, 150 mm from the output face.` }),
+        : `Magnetic breakaway push stick (${HARDWARE.profile}) on the last joint's output face: black front piece with steel pins, orange stick body held by magnets on three steel balls, with its markers. Rigid in simulation. The TCP is the centre of the tip, 150 mm from the output face.` }),
       base ? null : h('p', { class: 'sec-note', text: 'Add a joint on top with A, or drag a joint module onto the end effector.' }));
     return { ...sh, update: () => {} };
   }
